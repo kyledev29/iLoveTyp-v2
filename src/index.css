@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --sunken: #eceff1;
+  --line: #d9dfe3;
+  --fg: #14191d;
+  --muted: #5b6770;
+  --danger: #bf3029;
+  --accent: #0e7c86; /* overridden at runtime by the accent setting */
+  --accent-fg: #ffffff;
+}
+.dark {
+  --bg: #14171a;
+  --surface: #1b1f23;
+  --sunken: #101316;
+  --line: #2b3238;
+  --fg: #e8ecef;
+  --muted: #8b979f;
+  --danger: #ef6b64;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-danger: var(--danger);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html, body, #root { height: 100%; height: 100dvh; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Preview: pages sit on backdrops so they stay white and separated; the SVG itself is transparent. */
+.typst-preview .stage { position: relative; }
+.typst-preview .backdrops { position: absolute; inset: 0; pointer-events: none; }
+.typst-preview .page-backdrop { position: absolute; background: #fff; box-shadow: 0 1px 5px rgb(0 0 0 / 0.3); }
+.typst-preview .stage > svg { position: relative; }
+.typst-preview .tsel { color: transparent; white-space: nowrap; line-height: 1; text-align: justify; text-align-last: justify; user-select: text; }
+.typst-preview .tsel::selection { color: transparent; background: rgb(59 130 246 / 0.35); }
+.typst-preview foreignObject { overflow: visible; }
+/* Links: typst.ts draws each link as <rect class="pseudo-link">, an invisible hit area. Its "fill: transparent" rule lives in the
+   <style> of a full SVG export, which the live-diff DOM never carries, so the rect fell back to the default black fill. */
+.pseudo-link { fill: transparent; cursor: pointer; pointer-events: all; }
+/* Invert the preview pages in dark mode (optional setting). */
+.dark .typst-preview.invert .stage { filter: invert(0.92) hue-rotate(180deg); }
+
+/* Mobile layout: inputs at 16px stop iOS from zooming the page on focus; larger touch targets. */
+html[data-layout="mobile"] input:not([type="range"]):not([type="checkbox"]):not([type="color"]):not([type="file"]),
+html[data-layout="mobile"] select { font-size: 16px; }
+html[data-layout="mobile"] { -webkit-tap-highlight-color: transparent; }
+
+/* ---- Package manager ---- */
+/* Tiles and the hero banner are tinted from the accent colour, so they follow the Accent setting and light/dark mode. */
+.pkg-tile {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--surface)), color-mix(in srgb, var(--accent) 30%, var(--surface)));
+  color: color-mix(in srgb, var(--accent) 82%, var(--fg));
+}
+.pkg-hero {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 16%, var(--surface)) 0%, color-mix(in srgb, var(--accent) 34%, var(--surface)) 100%);
+  color: var(--fg);
+}
+
+/* README / documentation text */
+.md { font-size: 0.9375rem; line-height: 1.65; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md h1, .md h2, .md h3, .md h4 { font-weight: 650; line-height: 1.25; margin: 1.6em 0 0.5em; }
+.md h1 { font-size: 1.6rem; } .md h2 { font-size: 1.3rem; padding-bottom: 0.25em; border-bottom: 1px solid var(--line); } .md h3 { font-size: 1.1rem; } .md h4 { font-size: 1rem; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote, .md details { margin: 0.8em 0; }
+.md ul { list-style: disc; padding-left: 1.5rem; } .md ol { list-style: decimal; padding-left: 1.5rem; } .md li + li { margin-top: 0.25em; }
+.md a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.md code { font-family: var(--font-mono); font-size: 0.86em; background: var(--sunken); border-radius: 0.3rem; padding: 0.12em 0.35em; }
+.md pre { background: var(--sunken); border: 1px solid var(--line); border-radius: 0.5rem; padding: 0.85rem 1rem; overflow-x: auto; line-height: 1.5; }
+.md pre code { background: none; padding: 0; font-size: 0.84rem; }
+.md blockquote { border-left: 3px solid var(--line); padding-left: 1rem; color: var(--muted); }
+.md img { max-width: 100%; height: auto; border-radius: 0.375rem; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; }
+.md th, .md td { border: 1px solid var(--line); padding: 0.4rem 0.7rem; text-align: left; }
+.md th { background: var(--sunken); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 1.5em 0; }
+.md kbd { font-family: var(--font-mono); font-size: 0.8em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 0.3rem; padding: 0.05em 0.35em; }
+.md details > summary { cursor: pointer; font-weight: 600; }

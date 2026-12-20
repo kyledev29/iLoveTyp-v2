@@ -1,1 +1,81 @@
-# iLoveTyp-v2
+# iLoveTyp
+
+Unofficial, community-built Typst editor that runs locally in the browser (PWA, offline-first).
+Not affiliated with Typst GmbH.
+
+## Run
+
+    npm install
+    npm run dev        # http://localhost:5173
+    npm run build      # output in dist/ (deploy to Cloudflare Pages)
+
+`predev`/`prebuild` run `scripts/prepare-assets.mjs`, which splits the 27 MiB compiler wasm into
+8 MiB parts (Cloudflare Pages rejects files over 25 MiB) and copies the renderer wasm to `public/wasm/`.
+Cloudflare Pages: build command `npm run build`, output directory `dist`.
+
+## Structure
+
+    src/compiler/   worker.ts (typst.ts compiler, incremental), client.ts (main-thread handle), protocol.ts
+    src/preview/    SVG delta merge + DOM patch, SVG export helper
+    src/packages/   offline package store (IndexedDB), pre-flight import scan, sync registry
+    src/project/    project files in OPFS
+    src/editor/     CodeMirror 6 editor, text commands, side panels, MarkdownPreview, PdfViewer
+    src/pages/      Setup, Dashboard, Editor
+    src/storage/    settings, project/folder metadata
+    src/i18n/       typed translations (en.ts)
+
+## Offline
+
+- `npm run build` also writes `dist/precache-manifest.json` (every file with a content hash) and `dist/sw.js`
+  (`scripts/offline-plugin.mjs`). Development builds (`npm run dev`) never cache anything.
+- The Setup page starts downloading all files (app, Typst engine, fonts, about 37 MB) into Cache Storage
+  (`ilovetyp-<version>`) with byte progress. If the wizard is finished first, a progress page waits for the download.
+- The service worker serves those files cache-first, so the app starts and compiles without a network.
+- Every service worker serves only its own `ilovetyp-<version>` cache and never claims pages opened by an
+  older worker, so a running page and its files always come from the same version (no mixed versions after a deploy).
+- On a new deployment the app updates quietly in the background; unchanged files (such as the engine) are copied
+  from the previous cache instead of being downloaded again. Old caches are only deleted once no running page
+  still needs them. Settings → Update goes to the Setup page, which first unregisters every old service worker
+  and deletes the old caches (user data is never touched), then re-downloads the current build.
+- Test it with a production build: `npm run build && npm run preview`, finish Setup, then go offline.
+
+## Features
+
+- Dashboard and editor share one menu bar; menus change with the page. The setup wizard has none.
+- Live preview with page gaps, zoom, presentation mode (current page or from the start), PDF/SVG/PNG export.
+- File manager: folders, inline create/rename (F2), drag and drop, context menu, tabs, upload by drop.
+- The preview follows the file you are editing; pin a `.typ` file (right-click) to fix the entry file.
+- Collapsible outline, project-wide search and replace, diagnostics panel.
+- Markdown (`.md`, `.markdown`): the source on the left, a live rendered preview on the right (GitHub-style tables, task lists,
+  code blocks, project images and links between files). The preview follows the editor's scroll position, and the formatting
+  toolbar inserts Markdown syntax. Rendering is sanitised (DOMPurify); remote images load only over https.
+- PDF (`.pdf`): opening one in the Files panel shows it read-only and full width, with continuous scrolling, zoom, fit to width,
+  page jump, selectable text and download. pdf.js and its worker are separate chunks, fetched on first use and cached for offline.
+- Layout modes: Auto (mobile below 768 px wide), Desktop, Mobile. Mobile shows one area at a time (Sidebar, editor or preview).
+- Settings: general, appearance (theme, accent colour), editor, preview, storage, shortcuts, about.
+
+## Terms used in the code and UI
+
+- **Menu Bar**: iLoveTyp / File / Edit / View / Project / Help (`TopBar`, `MenuBar`).
+- **Toolbar**: bold, italic, underline, heading, lists, math, code, image, table, link, comment, symbols... (and the Editor/Preview toggle on mobile). Which buttons show is configurable in Settings → Editor → Toolbar buttons.
+- **Insert menu**: images (upload, project files, web address), tables (pick a size on a grid), links (web address or project file), comments, symbols, horizontal line, code block, and for Typst equation block, footnote and page break.
+- **Panels bar**: the column of icons; each opens a **Sidebar** (Files, Search, Outline, Improve).
+
+## Links
+
+Source: https://github.com/kyledev29/iLoveTyp  ·  Contact: nguyenhuuhoa@proton.me  ·  Licence: MIT (see LICENSE)
+
+## Notes
+
+- Packages: before each compile the worker scans `#import "@preview/..."` (recursively), loads tarballs from
+  IndexedDB, and downloads missing ones from packages.typst.org only when online (cached afterwards).
+- Fonts are bundled in `public/fonts`; add files there and list them in `src/compiler/fonts.ts`.
+
+## AI (bring your own key)
+
+Settings → AI holds the models (OpenAI, Anthropic, Google, OpenRouter, any OpenAI-compatible server such as Ollama) and the rounds per run.
+Requests go straight from the browser to the provider; the key stays in this browser's `localStorage`, unencrypted.
+
+- **Fix with AI** (Improve panel): a quiet button on each problem and *Fix all with AI* in the header. The agent edits the project directly, re-compiles, and ends with a summary; *Undo all changes* restores every touched file.
+- Code: `src/ai/`. Prompts are markdown files in `src/ai/prompts/`, skills are folders in `src/ai/skills/<name>/SKILL.md` (Claude Skill format, extra files in `references/`). Drop a new skill folder in and it is bundled and listed to the model; `metadata.auto-load` decides in which modes it is loaded automatically.
+- Tests: `npm run test:ai`.
