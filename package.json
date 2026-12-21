@@ -13,7 +13,8 @@
     "test:paste": "tsx scripts/test-paste.ts",
     "test:upload": "tsx scripts/test-upload.ts",
     "test:insert": "tsx scripts/test-insert.ts",
-    "test:ai": "tsx scripts/test-ai.ts"
+    "test:ai": "tsx scripts/test-ai.ts",
+    "test:chat": "tsx scripts/test-chat.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",

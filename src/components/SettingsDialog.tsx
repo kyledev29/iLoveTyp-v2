@@ -4,7 +4,7 @@ import { useI18n, locales } from "../i18n";
 import { navigate } from "../router";
 import { APP } from "../app-info";
 import { readableOn, resetSettings, updateSettings, useSettings, type CompileMode, type LayoutMode, type Settings, type Theme } from "../storage/settings";
-import { PROVIDERS, activeProfile, newProfile, removeProfile, saveProfile, setActiveProfile, setMaxRounds, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
+import { PROVIDERS, activeProfile, newProfile, removeProfile, saveProfile, setActiveProfile, setCustomInstructions, setMaxRounds, setStreamEdits, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
 import { testProfile } from "../ai/providers";
 import { ALL_TOOLS, DEFAULT_HIDDEN_TOOLS, TOOL_GROUPS, hiddenToolSet } from "../editor/toolbarConfig";
 import { listPackages, removePackage, type PkgRecord } from "../packages/store";
@@ -164,6 +164,11 @@ function AiSection() {
                 <input value={p.baseUrl} spellCheck={false} onChange={(e) => edit({ baseUrl: e.target.value })} className={input} />
               </Field>
             )}
+            <div>
+              <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={p.acceptsImages} onChange={(e) => edit({ acceptsImages: e.target.checked })} className="size-4 accent-[var(--accent)]" />{t("settings.ai.acceptsImages")}</label>
+              <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={p.acceptsPdf} onChange={(e) => edit({ acceptsPdf: e.target.checked })} className="size-4 accent-[var(--accent)]" />{t("settings.ai.acceptsPdf")}</label>
+              <p className="mt-1 text-xs text-muted">{t("settings.ai.acceptsHint")}</p>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {ai.activeId !== p.id && <Button variant="primary" onClick={() => setActiveProfile(p.id)}>{t("settings.ai.use")}</Button>}
               <Button onClick={() => void runTest()} disabled={test === "testing"}>{test === "testing" ? t("settings.ai.testing") : t("settings.ai.test")}</Button>
@@ -173,6 +178,12 @@ function AiSection() {
             {test !== "ok" && test !== "idle" && test !== "testing" && <p role="alert" className="break-words text-sm text-danger">{test}</p>}
           </div>
         )}
+      </div>
+      <Row title={t("settings.ai.stream")} hint={t("settings.ai.streamHint")}><Toggle label={t("settings.ai.stream")} checked={ai.streamEdits} onChange={setStreamEdits} /></Row>
+      <div className="border-b border-line py-3.5">
+        <Field label={t("settings.ai.custom")} hint={t("settings.ai.customHint")}>
+          <textarea value={ai.customInstructions} maxLength={4000} rows={4} onChange={(e) => setCustomInstructions(e.target.value)} className={`${input} resize-y`} />
+        </Field>
       </div>
       <Row title={t("settings.ai.rounds")} hint={t("settings.ai.roundsHint")}>
         <input type="number" min={1} max={30} value={ai.maxRounds} aria-label={t("settings.ai.rounds")} onChange={(e) => setMaxRounds(Number(e.target.value))} className="w-20 rounded-md border border-line bg-bg px-3 py-2 text-sm" />

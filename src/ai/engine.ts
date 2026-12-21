@@ -1,4 +1,4 @@
-import { hasToolCall, isStepCount, streamText, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import { hasToolCall, isStepCount, parsePartialJson, streamText, type LanguageModel, type ModelMessage, type ToolSet, type UserContent } from "ai";
 import { isFailure } from "./tools";
 import type { AgentEvent, FinishStatus, RunError, RunStatus } from "./types";
 
@@ -8,12 +8,16 @@ export interface AgentRunInput {
   /** Messages of earlier rounds of this conversation (empty for a new run). */
   history: ModelMessage[];
   /** The new user message; leave undefined to continue where the last run stopped. */
-  user?: string;
+  user?: string | UserContent;
   tools: ToolSet;
   /** Model calls allowed in this run. */
   maxRounds: number;
   signal: AbortSignal;
   onEvent: (e: AgentEvent) => void;
+  /** Tools whose arguments are reported while they are still being written (`tool-input` events). */
+  streamTools?: readonly string[];
+  /** Minimum time between two `tool-input` events of one call. */
+  throttleMs?: number;
 }
 
 export interface AgentRunOutput {
@@ -46,7 +50,8 @@ const isAbort = (e: unknown, signal: AbortSignal) => signal.aborted || (e as { n
  * or uses its `maxRounds` (then the caller may ask the user whether to continue).
  */
 export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
-  const { model, system, history, user, tools, maxRounds, signal, onEvent } = input;
+  const { model, system, history, user, tools, maxRounds, signal, onEvent, streamTools = [], throttleMs = 90 } = input;
+  const raw = new Map<string, { name: string; text: string; last: number }>();
   const messages: ModelMessage[] = [...history, ...(user !== undefined ? [{ role: "user", content: user } as ModelMessage] : [])];
   const generated: ModelMessage[] = [];
   const usage = { input: 0, output: 0 };
@@ -64,8 +69,23 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
     for await (const part of result.fullStream) {
       switch (part.type) {
         case "start-step": rounds++; stepText = ""; onEvent({ type: "round", round: rounds }); break;
+        case "tool-input-start":
+          onEvent({ type: "tool-start", id: part.id, name: part.toolName });
+          if (streamTools.includes(part.toolName)) raw.set(part.id, { name: part.toolName, text: "", last: 0 });
+          break;
+        case "tool-input-delta": {
+          const r = raw.get(part.id);
+          if (!r) break;
+          r.text += part.delta;
+          if (Date.now() - r.last < throttleMs) break;
+          r.last = Date.now();
+          const parsed = await parsePartialJson(r.text);
+          if (parsed.value && typeof parsed.value === "object") onEvent({ type: "tool-input", id: part.id, name: r.name, partial: parsed.value });
+          break;
+        }
         case "text-delta": stepText += part.text; onEvent({ type: "text", delta: part.text }); break;
         case "tool-call":
+          raw.delete(part.toolCallId);
           if (part.toolName === "finish_task") {
             const a = part.input as { status?: FinishStatus; summary?: string };
             finish = { status: a.status === "gave_up" ? "gave_up" : "done", summary: (a.summary ?? "").trim() };

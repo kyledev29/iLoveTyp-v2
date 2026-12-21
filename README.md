@@ -78,4 +78,6 @@ Requests go straight from the browser to the provider; the key stays in this bro
 
 - **Fix with AI** (Improve panel): a quiet button on each problem and *Fix all with AI* in the header. The agent edits the project directly, re-compiles, and ends with a summary; *Undo all changes* restores every touched file.
 - Code: `src/ai/`. Prompts are markdown files in `src/ai/prompts/`, skills are folders in `src/ai/skills/<name>/SKILL.md` (Claude Skill format, extra files in `references/`). Drop a new skill folder in and it is bundled and listed to the model; `metadata.auto-load` decides in which modes it is loaded automatically.
-- Tests: `npm run test:ai`.
+- **Chat** (rail → Chat, a wider sidebar you can drag): ask about the document or ask for changes. Each message carries a snapshot of the project (files, the open file with cursor and selection, compile errors, `@file` mentions, attachments). The assistant edits the project directly, shows its edits in the editor as it writes them (switchable in Settings → AI), and *Undo all changes* restores the last turn. Conversations are saved per project on this device and deleted with the project.
+- Attachments: text and Word files are read as text; PDFs and pictures go to the model as they are when the model accepts them (Settings → AI), otherwise a PDF is read as text and a picture is refused with a message.
+- Tests: `npm run test:ai`, `npm run test:chat`.

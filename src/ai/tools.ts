@@ -37,15 +37,21 @@ function formatReport(r: CompileReport, ws: AgentWorkspace): string {
   return lines.join("\n");
 }
 
-export interface ToolEnv { ws: AgentWorkspace; services: AgentServices; skills: Skill[] }
+export interface ToolEnv {
+  ws: AgentWorkspace;
+  services: AgentServices;
+  skills: Skill[];
+  /** Offer `finish_task` (Debug and Generate). The chat ends a turn by simply answering. Default true. */
+  finish?: boolean;
+}
 
-export function createTools({ ws, services, skills }: ToolEnv): ToolSet {
+export function createTools({ ws, services, skills, finish = true }: ToolEnv): ToolSet {
   /** A failing tool must still answer the model, so exceptions become "Error:" texts. */
   const safe = <A,>(fn: (a: A) => Promise<string> | string) => async (a: A): Promise<string> => {
     try { return await fn(a); } catch (e) { return `Error: ${e instanceof Error ? e.message : String(e)}`; }
   };
 
-  return {
+  const tools: ToolSet = {
     list_files: tool({
       description: "List the files of the project with their size (lines for text files).",
       inputSchema: z.object({}),
@@ -171,13 +177,14 @@ export function createTools({ ws, services, skills }: ToolEnv): ToolSet {
       execute: safe(({ name, file }) => readSkill(skills, name, file)),
     }),
 
-    finish_task: tool({
-      description: "End the run. Call it exactly once, after your last compile. status \"gave_up\" means part of the task could not be done safely.",
-      inputSchema: z.object({
-        status: z.enum(["done", "gave_up"]),
-        summary: z.string().describe("One or two short sentences for the user: what you changed, or what is left and why."),
-      }),
-      execute: () => "Recorded.",
-    }),
   };
+  if (finish) tools.finish_task = tool({
+    description: "End the run. Call it exactly once, after your last compile. status \"gave_up\" means part of the task could not be done safely.",
+    inputSchema: z.object({
+      status: z.enum(["done", "gave_up"]),
+      summary: z.string().describe("One or two short sentences for the user: what you changed, or what is left and why."),
+    }),
+    execute: () => "Recorded.",
+  });
+  return tools;
 }

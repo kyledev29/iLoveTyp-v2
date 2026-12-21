@@ -28,6 +28,12 @@ export function trackWorkspace(ws: AgentWorkspace) {
     compile: () => ws.compile(),
     entry: () => ws.entry(),
     active: () => ws.active(),
+    editor: ws.editor ? () => ws.editor!() : undefined,
+    stream: ws.stream ? {
+      begin: async (p) => { remember(p); await ws.stream!.begin(p); },
+      update: (p, t) => ws.stream!.update(p, t),
+      end: (p) => ws.stream!.end(p),
+    } : undefined,
   };
   const changes = (): FileChange[] => {
     const out: FileChange[] = [];

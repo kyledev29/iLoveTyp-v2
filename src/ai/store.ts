@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { FixScope } from "./context";
 import type { FileChange } from "./tracked";
-import type { RunError, RunStatus } from "./types";
+import type { AgentEvent, RunError, RunStatus } from "./types";
 import type { AgentMode } from "./skills/registry";
 
 /** What the UI shows of the current run. It has no dependency on the AI SDK, so the editor can import it without loading it. */
@@ -27,6 +27,22 @@ export interface RunView {
   changes: FileChange[];
   reverted: boolean;
   usage: { input: number; output: number };
+}
+
+/** Folds one agent event into the list of steps shown to the user (shared by Debug and Chat). */
+export function reduceSteps(steps: StepView[], e: AgentEvent): StepView[] {
+  switch (e.type) {
+    case "text": {
+      const last = steps.at(-1);
+      if (last?.kind === "text") return [...steps.slice(0, -1), { ...last, text: (last.text ?? "") + e.delta }];
+      return [...steps, { id: `t${steps.length}`, kind: "text", text: e.delta }];
+    }
+    case "tool-start": return steps.some((s) => s.id === e.id) ? steps : [...steps, { id: e.id, kind: "tool", name: e.name, done: false }];
+    case "tool-input": return steps.map((s) => (s.id === e.id ? { ...s, input: e.partial } : s));
+    case "tool-call": return steps.some((s) => s.id === e.id) ? steps.map((s) => (s.id === e.id ? { ...s, input: e.input } : s)) : [...steps, { id: e.id, kind: "tool", name: e.name, input: e.input, done: false }];
+    case "tool-result": return steps.map((s) => (s.id === e.id ? { ...s, output: e.output, failed: e.failed, done: true } : s));
+    default: return steps;
+  }
 }
 
 /** What the running session offers to the buttons of the UI. */

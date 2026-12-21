@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import type { Diagnostic, MissingPackageInfo } from "../compiler/protocol";
 import type { FixScope } from "../ai/context";
 import { toMissing, toProblems } from "../ai/adapt";
+import { useAiOwner } from "../ai/lock";
 import type { RunView } from "../ai/store";
 import { AgentRunCard } from "../ai/ui/AgentRunCard";
 
@@ -112,7 +113,8 @@ export function ProblemsPanel(p: {
   const { t } = useI18n();
   const mine = p.diagnostics.filter((d) => !d.package);
   const errors = mine.filter((d) => d.severity !== "warning").length;
-  const busy = p.run?.status === "running";
+  const owner = useAiOwner();
+  const busy = p.run?.status === "running" || owner !== null; // one AI run at a time
   /** Deliberately quiet: it only shows on hover/focus (dimmed on touch screens), so a long list is not a wall of buttons. */
   const fix = (scope: FixScope) => (
     <button onClick={() => p.onFix(scope)} disabled={busy} title={t("ai.fixOne")} aria-label={t("ai.fixOne")}

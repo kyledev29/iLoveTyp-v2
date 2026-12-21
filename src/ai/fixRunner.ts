@@ -5,7 +5,8 @@ import { createModel } from "./providers";
 import { systemPrompt } from "./prompts";
 import { SKILLS } from "./skills";
 import { activeProfile, getAiSettings, isConfigured } from "./settings";
-import { getRun, patchRun, replaceRun, setHandle, type RunView } from "./store";
+import { acquire, currentOwner, release } from "./lock";
+import { getRun, patchRun, reduceSteps, replaceRun, setHandle, type RunView } from "./store";
 import { createTools } from "./tools";
 import { trackWorkspace, type TrackedWorkspace } from "./tracked";
 import type { AgentEvent, AgentServices, AgentWorkspace, MissingPkg, Problem } from "./types";
@@ -27,18 +28,16 @@ function apply(e: AgentEvent) {
   const v = getRun();
   if (!v) return;
   if (e.type === "round") return patchRun({ round: e.round });
-  if (e.type === "text") {
-    const last = v.steps.at(-1);
-    if (last?.kind === "text") return patchRun({ steps: [...v.steps.slice(0, -1), { ...last, text: (last.text ?? "") + e.delta }] });
-    return patchRun({ steps: [...v.steps, { id: `t${v.steps.length}`, kind: "text", text: e.delta }] });
-  }
-  if (e.type === "tool-call") return patchRun({ steps: [...v.steps, { id: e.id, kind: "tool", name: e.name, input: e.input, done: false }] });
-  patchRun({ steps: v.steps.map((s) => (s.id === e.id ? { ...s, output: e.output, failed: e.failed, done: true } : s)), changes: session?.tracked.changes() ?? v.changes });
+  patchRun({ steps: reduceSteps(v.steps, e), ...(e.type === "tool-result" ? { changes: session?.tracked.changes() ?? v.changes } : {}) });
 }
 
 async function drive(user?: string) {
   const s = session;
-  if (!s || !getRun()) return;
+  if (!s || !getRun() || !acquire("debug")) return;
+  try { await drive2(s, user); } finally { release("debug"); }
+}
+
+async function drive2(s: Session, user?: string) {
   const maxRounds = getAiSettings().maxRounds;
   const ctl = new AbortController();
   s.controller = ctl;
@@ -53,7 +52,7 @@ async function drive(user?: string) {
 
 /** Starts a Debug run: the agent gets the problems and the source, edits the project directly and re-compiles. */
 export async function startFix(req: FixRequest): Promise<void> {
-  if (getRun()?.status === "running") return;
+  if (getRun()?.status === "running" || currentOwner()) return;
   const settings = getAiSettings(), profile = activeProfile(settings);
   const base: RunView = { mode: "debug", scope: req.scope, status: "running", round: 0, maxRounds: settings.maxRounds, steps: [], summary: "", changes: [], reverted: false, usage: { input: 0, output: 0 } };
   if (!isConfigured(profile)) return replaceRun({ ...base, status: "error", error: { code: "not-configured", detail: "" } });

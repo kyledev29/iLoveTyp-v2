@@ -4,6 +4,19 @@ export interface MissingPkg { spec: string; reason: "offline" | "download-failed
 export interface CompileReport { problems: Problem[]; missing: MissingPkg[]; ok: boolean }
 export interface FileInfo { path: string; size: number; text: boolean }
 
+/** Cursor and selection of the file open in the editor. */
+export interface EditorSnapshot { path: string; cursorLine: number; selection: string; selectionLines: [number, number] | null }
+
+/** Lets the editor show a file being written while the model is still producing it. Nothing is committed until the tool runs. */
+export interface StreamSink {
+  /** The file starts receiving streamed text: open it (create it if new) and remember its text so the tool still sees the original. */
+  begin(path: string): Promise<void>;
+  /** Show this text as the file's content. */
+  update(path: string, text: string): void;
+  /** The tool call is over. If it did not commit an edit, the original text comes back. */
+  end(path: string): void;
+}
+
 export interface AgentWorkspace {
   files(): FileInfo[];
   /** The text of a project file; null when it is missing or binary. */
@@ -17,6 +30,9 @@ export interface AgentWorkspace {
   entry(): string;
   /** The file open in the editor. */
   active(): string;
+  /** The open file with its cursor and selection (the chat sends them as context). */
+  editor?(): EditorSnapshot | null;
+  stream?: StreamSink;
 }
 
 export interface PackageHit { name: string; version: string; description: string; template: boolean }
@@ -34,5 +50,9 @@ export interface RunError { code: ErrorCode; detail: string }
 export type AgentEvent =
   | { type: "round"; round: number }
   | { type: "text"; delta: string }
+  /** A tool call began (its arguments are still arriving). */
+  | { type: "tool-start"; id: string; name: string }
+  /** The arguments so far, for tools listed in `streamTools`. */
+  | { type: "tool-input"; id: string; name: string; partial: unknown }
   | { type: "tool-call"; id: string; name: string; input: unknown }
   | { type: "tool-result"; id: string; name: string; output: string; failed: boolean };

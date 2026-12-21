@@ -89,3 +89,10 @@ html[data-layout="mobile"] { -webkit-tap-highlight-color: transparent; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.5em 0; }
 .md kbd { font-family: var(--font-mono); font-size: 0.8em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 0.3rem; padding: 0.05em 0.35em; }
 .md details > summary { cursor: pointer; font-weight: 600; }
+
+/* Chat sidebar: the .md styles at a size that suits a narrow column */
+.md-chat { font-size: 0.875rem; line-height: 1.55; }
+.md-chat h1, .md-chat h2, .md-chat h3, .md-chat h4 { font-size: 0.95rem; margin: 1em 0 0.4em; padding: 0; border: 0; }
+.md-chat p, .md-chat ul, .md-chat ol, .md-chat pre, .md-chat table, .md-chat blockquote { margin: 0.55em 0; }
+.md-chat pre { padding: 0.6rem 0.75rem; }
+.md-chat pre code { font-size: 0.78rem; }

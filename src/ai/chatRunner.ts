@@ -1,0 +1,187 @@
+import type { LanguageModel, ModelMessage, UserContent } from "ai";
+import { buildChatMessage } from "./chatContext";
+import { compactHistory, dropBinary } from "./compact";
+import { writeStored } from "./chatDb";
+import { applyToTurn, getChat, patchTurn, setChat, setChatHandle, type Turn } from "./chatStore";
+import { runAgent } from "./engine";
+import { acquire, currentOwner, release } from "./lock";
+import { createModel } from "./providers";
+import { activeProfile, getAiSettings, isConfigured } from "./settings";
+import type { Skill } from "./skills/registry";
+import type { SystemPromptInput } from "./prompts/build";
+import { previewFor } from "./streaming";
+import { createTools } from "./tools";
+import { trackWorkspace, type TrackedWorkspace } from "./tracked";
+import type { Prepared } from "./attachments";
+import type { AgentEvent, AgentServices, AgentWorkspace, MissingPkg, Problem } from "./types";
+
+/** About 60k tokens of conversation; older turns are shrunk or dropped beyond it (see compact.ts). */
+export const HISTORY_BUDGET_CHARS = 240_000;
+
+/** The bundled prompts and skills. */
+export interface Resources { systemPrompt(input: Omit<SystemPromptInput, "skills">): string; SKILLS: Skill[] }
+
+export interface SendRequest {
+  projectId: string;
+  ws: AgentWorkspace;
+  services: AgentServices;
+  /** What the user typed. */
+  text: string;
+  files: Prepared[];
+  /** Project files named with @ in the text. */
+  mentions: string[];
+  problems: Problem[];
+  missing: MissingPkg[];
+  /** Language name for the model, e.g. "Vietnamese". */
+  language: string;
+  /** Tests only: prompts and skills read from disk (the bundled ones need Vite). */
+  resources?: Resources;
+  /** Tests only: use this model instead of the active profile. */
+  model?: LanguageModel;
+  /** Tests only: how often streamed edits are reported. */
+  streamThrottleMs?: number;
+}
+
+interface Live { turnId: string; projectId: string; model: LanguageModel; system: string; tools: ReturnType<typeof createTools>; tracked: TrackedWorkspace; controller: AbortController | null }
+let live: Live | null = null;
+
+/**
+ * Shows what the model writes in the editor while it is still writing it. Previews are coalesced (only the latest matters),
+ * and a call stops being previewed the moment its arguments are complete, so a late preview can never overwrite the real edit.
+ */
+function createStreamer(ws: AgentWorkspace) {
+  const sink = ws.stream;
+  const paths = new Map<string, string>(), done = new Set<string>(), begun = new Set<string>();
+  let latest: { id: string; path: string; text: string } | null = null;
+  let draining: Promise<void> | null = null;
+  const drain = async () => {
+    while (latest) {
+      const p = latest; latest = null;
+      if (done.has(p.id)) continue;
+      if (!begun.has(p.path)) { begun.add(p.path); await sink!.begin(p.path); if (done.has(p.id)) continue; }
+      sink!.update(p.path, p.text);
+    }
+  };
+  const kick = () => { if (!draining) draining = drain().finally(() => { draining = null; if (latest) kick(); }); };
+  return {
+    input(id: string, name: string, partial: unknown) {
+      if (!sink) return;
+      const pv = previewFor(name, partial, (p) => ws.readText(p));
+      if (!pv) return;
+      paths.set(id, pv.path);
+      latest = { id, ...pv };
+      kick();
+    },
+    complete(id: string) { done.add(id); },
+    /** The tool has run: whatever it did not commit goes back to the original. */
+    async finished(id: string) {
+      done.add(id);
+      await draining;
+      const p = paths.get(id);
+      paths.delete(id);
+      if (p) sink?.end(p);
+    },
+    async stop() { for (const id of [...paths.keys()]) await this.finished(id); },
+  };
+}
+
+const slimInput = (input: unknown) => {
+  const a = (input ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(["path", "query", "name"].filter((k) => typeof a[k] === "string").map((k) => [k, (a[k] as string).slice(0, 200)]));
+};
+/** The saved copy of a turn keeps what the chips need, not the text of every edit. */
+const slimTurn = (t: Turn): Turn => ({ ...t, steps: t.steps.map((s) => (s.kind === "tool" ? { ...s, input: slimInput(s.input), output: s.output?.split("\n")[0].slice(0, 200) } : s)) });
+
+async function persist() {
+  const s = getChat();
+  if (!s.projectId) return;
+  await writeStored({ projectId: s.projectId, turns: s.turns.slice(-60).map(slimTurn), history: dropBinary(s.history as ModelMessage[]), updatedAt: Date.now() });
+}
+
+async function drive(turnId: string, user?: string | UserContent, throttleMs?: number) {
+  const l = live;
+  if (!l || l.turnId !== turnId || !acquire("chat")) return;
+  const settings = getAiSettings(), maxRounds = settings.maxRounds;
+  const ctl = new AbortController();
+  l.controller = ctl;
+  patchTurn(turnId, { status: "running", round: 0, maxRounds, error: undefined });
+  const streamer = createStreamer(l.tracked.ws);
+  const ws = l.tracked.ws;
+  const onEvent = (e: AgentEvent) => {
+    if (e.type === "round") return patchTurn(turnId, { round: e.round });
+    applyToTurn(turnId, e);
+    if (e.type === "tool-input") streamer.input(e.id, e.name, e.partial);
+    else if (e.type === "tool-call") streamer.complete(e.id);
+    else if (e.type === "tool-result") { void streamer.finished(e.id); patchTurn(turnId, { changes: l.tracked.changes() }); }
+  };
+  try {
+    const history = compactHistory(getChat().history as ModelMessage[], { maxChars: HISTORY_BUDGET_CHARS });
+    const out = await runAgent({
+      model: l.model, system: l.system, history, user, tools: l.tools, maxRounds, signal: ctl.signal, onEvent,
+      streamTools: settings.streamEdits && ws.stream ? ["write_file", "edit_file"] : [], throttleMs,
+    });
+    await streamer.stop();
+    if (live !== l) return; // the chat was cleared or the project closed meanwhile
+    l.controller = null;
+    const prev = getChat().turns.find((t) => t.id === turnId);
+    setChat({ history: out.messages });
+    patchTurn(turnId, { status: out.status, error: out.error, changes: l.tracked.changes(), usage: { input: (prev?.usage.input ?? 0) + out.usage.input, output: (prev?.usage.output ?? 0) + out.usage.output } });
+    await persist();
+  } finally { release("chat"); }
+}
+
+/** Sends a user message and runs the agent on it. */
+export async function sendMessage(req: SendRequest): Promise<void> {
+  const chat = getChat();
+  if (chat.projectId !== req.projectId || chat.turns.at(-1)?.status === "running" || currentOwner()) return;
+  const settings = getAiSettings(), profile = activeProfile(settings);
+  const turn: Turn = {
+    id: crypto.randomUUID(), text: req.text, attachments: req.files.map((f) => ({ name: f.name, kind: f.kind })), mentions: req.mentions,
+    steps: [], status: "running", round: 0, maxRounds: settings.maxRounds, changes: [], reverted: false, usage: { input: 0, output: 0 }, at: Date.now(),
+  };
+  setChat((s) => ({ turns: [...s.turns, turn], draft: "", pending: [] }));
+
+  let model = req.model;
+  if (!model) {
+    if (!isConfigured(profile)) return patchTurn(turn.id, { status: "error", error: { code: "not-configured", detail: "" } });
+    try { model = await createModel(profile); }
+    catch (e) { return patchTurn(turn.id, { status: "error", error: { code: "unknown", detail: e instanceof Error ? e.message : String(e) } }); }
+  }
+
+  const res: Resources = req.resources ?? (await import("./resources"));
+  const tracked = trackWorkspace(req.ws);
+  const mentions = req.mentions.flatMap((path) => { const text = req.ws.readText(path); return text === null ? [] : [{ path, text }]; });
+  const context = buildChatMessage({
+    ws: tracked.ws, problems: req.problems, missing: req.missing, mentions, text: req.text,
+    attachments: req.files.filter((f) => f.text !== undefined).map((f) => ({ name: f.name, text: f.text!, truncated: f.truncated })),
+  });
+  const natives = req.files.flatMap((f) => (f.native ? [f.native] : []));
+  const user: string | UserContent = natives.length ? [{ type: "text", text: context }, ...natives] : context;
+
+  live = {
+    turnId: turn.id, projectId: req.projectId, model, tracked, controller: null,
+    system: res.systemPrompt({ mode: "chat", entry: req.ws.entry(), language: req.language, rounds: settings.maxRounds, messages: req.problems.map((p) => p.message), custom: settings.customInstructions }),
+    tools: createTools({ ws: tracked.ws, services: req.services, skills: res.SKILLS, finish: false }),
+  };
+  setChat({ live: turn.id });
+  setChatHandle({
+    abort: () => live?.controller?.abort(),
+    resume: () => drive(turn.id, undefined, req.streamThrottleMs),
+    undo: async () => {
+      if (!live || live.turnId !== turn.id) return;
+      await live.tracked.revert();
+      patchTurn(turn.id, { changes: [], reverted: true });
+      await persist();
+    },
+  });
+  await drive(turn.id, user, req.streamThrottleMs);
+}
+
+/** Starts an empty conversation (the saved one is replaced). */
+export async function newChat() {
+  live?.controller?.abort();
+  live = null;
+  setChatHandle(null);
+  setChat({ turns: [], history: [], live: null, draft: "", pending: [] });
+  await persist();
+}

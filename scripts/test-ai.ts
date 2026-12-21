@@ -43,7 +43,7 @@ eq("syntax references", Object.keys(syntax.refs).sort(), ["references/layout.md"
 eq("syntax license/metadata", [syntax.license, syntax.metadata.author, syntax.metadata.version], ["MIT", "iLoveTyp", "1.0.0"]);
 ok("every reference named in SKILL.md exists", [...syntax.body.matchAll(/references\/[a-z]+\.md/g)].every((m) => m[0] in syntax.refs));
 eq("auto-load debug", autoSkills(skills, "debug").map((s) => s.name), ["typst-debugging", "typst-syntax"]);
-eq("auto-load chat: none", autoSkills(skills, "chat").map((s) => s.name), []);
+eq("auto-load chat: the syntax skill only", autoSkills(skills, "chat").map((s) => s.name), ["typst-syntax"]);
 const synthetic: Skill = { ...syntax, name: "x", autoModes: [], autoErrors: /unknown font/i };
 eq("auto-load by error text", autoSkills([synthetic], "chat", ["unknown font family: Arial"]).map((s) => s.name), ["x"]);
 ok("render includes reference list", renderSkill(syntax).includes("references/math.md"));

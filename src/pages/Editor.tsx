@@ -1,11 +1,14 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { undo, redo } from "@codemirror/commands";
 import { gotoLine as cmGotoLine, openSearchPanel } from "@codemirror/search";
-import { ArrowLeft, Bug, Download, Eye, FolderTree, ListTree, Minus, Pencil, Pin, Play, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, Bug, Download, Eye, FolderTree, ListTree, Minus, Pencil, Pin, Play, Plus, Search, Sparkles, X } from "lucide-react";
 import { useI18n } from "../i18n";
+import type { EditorSnapshot } from "../ai/types";
 import { toMissing, toProblems, languageName } from "../ai/adapt";
 import { startFix } from "../ai/actions";
 import { resetRun, useAgentRun } from "../ai/store";
+import { changeRange } from "../ai/diff";
+import { isChatRunning, loadChatFor, resetChat, useChat } from "../ai/chatStore";
 import type { FixScope } from "../ai/context";
 import type { AgentServices, AgentWorkspace, CompileReport } from "../ai/types";
 import { getCatalog, loadCatalog, searchEntries } from "../packages/catalog";
@@ -51,7 +54,11 @@ const PdfViewer = lazy(() => import("../editor/PdfViewer"));
 
 /** What one compile found; the AI agent reads it after editing. */
 interface CompileOutcome { diagnostics: Diagnostic[]; missing: MissingPackageInfo[]; hasError: boolean }
-type PanelId = "files" | "search" | "outline" | "improve";
+type PanelId = "files" | "search" | "outline" | "improve" | "chat";
+/** The chat is wider than the other panels, and its width can be dragged. */
+const CHAT_WIDTH_KEY = "ilovetyp.chatWidth";
+const clampChatWidth = (w: number) => Math.round(Math.min(Math.max(w, 300), Math.min(720, window.innerWidth * 0.6)));
+const ChatPanel = lazy(() => import("../ai/ui/ChatPanel").then((m) => ({ default: m.ChatPanel })));
 type Layout = "both" | "editor" | "preview";
 /** Mobile shows exactly one of these at a time. */
 type MobileView = "editor" | "preview" | "sidebar";
@@ -90,6 +97,22 @@ export default function EditorPage({ id }: { id: string }) {
   const [missing, setMissing] = useState<MissingPackageInfo[]>([]);
   const [notice, setNotice] = useState("");
   const [panel, setPanel] = useState<PanelId | null>("files");
+  const [chatWidth, setChatWidth] = useState(() => clampChatWidth(Number(localStorage.getItem(CHAT_WIDTH_KEY)) || 380));
+  const chatWidthRef = useRef(chatWidth); chatWidthRef.current = chatWidth;
+  const startChatResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = chatWidthRef.current;
+    const move = (ev: PointerEvent) => setChatWidth(clampChatWidth(w0 + ev.clientX - x0));
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); try { localStorage.setItem(CHAT_WIDTH_KEY, String(chatWidthRef.current)); } catch { /* not remembered */ } };
+    addEventListener("pointermove", move); addEventListener("pointerup", up);
+  };
+  const resizeChatByKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const w = clampChatWidth(chatWidthRef.current + (e.key === "ArrowRight" ? 16 : -16));
+    setChatWidth(w);
+    try { localStorage.setItem(CHAT_WIDTH_KEY, String(w)); } catch { /* not remembered */ }
+  };
   const [layout, setLayout] = useState<Layout>("both");
   const [split, setSplit] = useState(0.5);
   const [zoom, setZoom] = useState(settings.defaultZoom);
@@ -595,14 +618,17 @@ export default function EditorPage({ id }: { id: string }) {
 
   /* ---------- AI agent ---------- */
   /** Applies the agent's text to a file. In the open file it is a normal edit (undo works, the cursor stays); elsewhere the file is written. */
+  /**
+   * While the model is still writing a file, the editor shows the text so far. `streamBase` keeps the text the file had
+   * before (null for a file the stream created), because the tool that runs afterwards must still see the original.
+   */
+  const streamBase = useRef(new Map<string, string | null>());
   const writeForAgent = async (path: string, text: string) => {
+    streamBase.current.delete(path); // the real edit takes over from the preview
     const v = view();
     if (v && path === activeRef.current && typeof contents.current.get(path) === "string") {
-      const prev = v.state.doc.toString();
-      const max = Math.min(prev.length, text.length);
-      let a = 0; while (a < max && prev.charCodeAt(a) === text.charCodeAt(a)) a++;
-      let b = 0; while (b < max - a && prev.charCodeAt(prev.length - 1 - b) === text.charCodeAt(text.length - 1 - b)) b++;
-      v.dispatch({ changes: { from: a, to: prev.length - b, insert: text.slice(a, text.length - b) }, userEvent: "input.ai" }); // onEdit does the rest
+      const c = changeRange(v.state.doc.toString(), text);
+      if (c.from !== c.to || c.insert) v.dispatch({ changes: c, userEvent: "input.ai" }); // onEdit does the rest
       return;
     }
     const isNew = !contents.current.has(path);
@@ -610,6 +636,21 @@ export default function EditorPage({ id }: { id: string }) {
     if (isNew) await refreshTree();
     scheduleRev();
     scheduleCompile();
+  };
+  /** Opens a file and waits until the editor shows it, so streamed text has somewhere to go. */
+  const follow = async (path: string) => {
+    if (activeRef.current !== path) openFile(path);
+    for (let i = 0; i < 40; i++) {
+      const v = view();
+      if (activeRef.current === path && v && v.state.doc.toString() === contents.current.get(path)) return;
+      await new Promise((res) => setTimeout(res, 30));
+    }
+  };
+  const showInEditor = (path: string, text: string) => {
+    const v = view();
+    if (!v || path !== activeRef.current) return;
+    const c = changeRange(v.state.doc.toString(), text);
+    if (c.from !== c.to || c.insert) v.dispatch({ changes: c, userEvent: "input.ai" });
   };
   const compileForAgent = async (): Promise<CompileReport> => {
     for (let i = 0; i < 5; i++) {
@@ -622,19 +663,46 @@ export default function EditorPage({ id }: { id: string }) {
     throw new Error("The compiler is busy. Try again in a moment.");
   };
   const agentImpl: AgentWorkspace = {
-    files: () => [...contents.current].map(([path, d]) => ({ path, size: typeof d === "string" ? d.length : d.byteLength, text: typeof d === "string" })),
-    readText: (p) => { const d = contents.current.get(p); return typeof d === "string" ? d : null; },
+    files: () => [...contents.current].filter(([path]) => streamBase.current.get(path) !== null).map(([path, d]) => ({ path, size: typeof d === "string" ? d.length : d.byteLength, text: typeof d === "string" })),
+    readText: (p) => { if (streamBase.current.has(p)) return streamBase.current.get(p)!; const d = contents.current.get(p); return typeof d === "string" ? d : null; },
     writeText: writeForAgent,
     remove: (p) => remove(p),
     compile: compileForAgent,
     entry: () => mainRef.current,
     active: () => activeRef.current,
+    editor: (): EditorSnapshot | null => {
+      const v = view(), path = activeRef.current;
+      if (!v || !path) return null;
+      const sel = v.state.selection.main, doc = v.state.doc;
+      return { path, cursorLine: doc.lineAt(sel.head).number, selection: sel.empty ? "" : doc.sliceString(sel.from, sel.to), selectionLines: sel.empty ? null : [doc.lineAt(sel.from).number, doc.lineAt(sel.to).number] };
+    },
+    stream: {
+      begin: async (path) => {
+        if (streamBase.current.has(path)) return;
+        const prev = contents.current.get(path);
+        if (prev !== undefined && typeof prev !== "string") return; // a binary file is never streamed over
+        streamBase.current.set(path, prev ?? null);
+        if (prev === undefined) { await putFile(path, ""); await refreshTree(); }
+        await follow(path);
+      },
+      update: (path, text) => { if (streamBase.current.has(path)) showInEditor(path, text); },
+      end: (path) => {
+        if (!streamBase.current.has(path)) return; // the tool committed its edit
+        const base = streamBase.current.get(path)!;
+        streamBase.current.delete(path);
+        if (base === null) void remove(path); // the stream created this file and no edit followed
+        else if (path === activeRef.current && view()) showInEditor(path, base);
+        else void putFile(path, base);
+      },
+    },
   };
   // The run outlives renders, so it talks to the latest implementation through a stable object.
   const agentRef = useRef(agentImpl); agentRef.current = agentImpl;
   const agentWs = useMemo<AgentWorkspace>(() => ({
     files: () => agentRef.current.files(), readText: (p) => agentRef.current.readText(p), writeText: (p, x) => agentRef.current.writeText(p, x),
     remove: (p) => agentRef.current.remove(p), compile: () => agentRef.current.compile(), entry: () => agentRef.current.entry(), active: () => agentRef.current.active(),
+    editor: () => agentRef.current.editor!(),
+    stream: { begin: (p) => agentRef.current.stream!.begin(p), update: (p, t) => agentRef.current.stream!.update(p, t), end: (p) => agentRef.current.stream!.end(p) },
   }), []);
   const agentServices = useMemo<AgentServices>(() => ({
     searchPackages: async (q) => {
@@ -648,7 +716,8 @@ export default function EditorPage({ id }: { id: string }) {
     },
   }), []);
   const fixWithAi = (scope: FixScope) => { void startFix({ ws: agentWs, services: agentServices, problems: toProblems(diags), missing: toMissing(missing), scope, language: languageName(locale) }); };
-  useEffect(() => () => resetRun(), [id]); // leaving the project ends its run
+  const chatRunning = isChatRunning(useChat());
+  useEffect(() => { void loadChatFor(id); return () => { resetRun(); resetChat(); }; }, [id]); // leaving the project ends its runs and forgets its open chat
 
   /* ---------- insert ---------- */
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
@@ -753,6 +822,7 @@ export default function EditorPage({ id }: { id: string }) {
         { label: t("editor.view.searchPanel"), checked: panel === "search", onClick: () => togglePanel("search") },
         { label: t("editor.view.outlinePanel"), checked: panel === "outline", onClick: () => togglePanel("outline") },
         { label: t("editor.view.improvePanel"), checked: panel === "improve", onClick: () => togglePanel("improve") },
+        { label: t("editor.view.chatPanel"), checked: panel === "chat", onClick: () => togglePanel("chat") },
       ] },
       "sep",
       ...(mobile ? [
@@ -797,10 +867,11 @@ export default function EditorPage({ id }: { id: string }) {
     );
   }
 
-  const rail = (pid: PanelId, label: string, icon: React.ReactNode, badge?: number) => (
+  const rail = (pid: PanelId, label: string, icon: React.ReactNode, badge?: number, busy = false) => (
     <button title={label} aria-label={label} aria-pressed={panel === pid && (!mobile || mview === "sidebar")} onClick={() => togglePanel(pid)}
       className={`relative flex size-10 items-center justify-center rounded-md ${panel === pid && (!mobile || mview === "sidebar") ? "bg-sunken text-accent" : "text-muted hover:bg-sunken hover:text-fg"}`}>
       {icon}
+      {busy && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 animate-pulse rounded-full bg-accent" />}
       {!!badge && <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] leading-4 text-white">{badge}</span>}
     </button>
   );
@@ -883,11 +954,12 @@ export default function EditorPage({ id }: { id: string }) {
           {rail("files", t("editor.panels.files"), <FolderTree size={19} />)}
           {rail("search", t("editor.panels.search"), <Search size={19} />)}
           {rail("outline", t("editor.panels.outline"), <ListTree size={19} />)}
-          {rail("improve", t("editor.panels.improve"), <Bug size={19} />, errorCount + missing.length)}
+          {rail("improve", t("editor.panels.improve"), <Bug size={19} />, errorCount + missing.length, agentRun?.status === "running")}
+          {rail("chat", t("editor.panels.chat"), <Sparkles size={19} />, undefined, chatRunning)}
         </>} />
 
         {sidebarOpen && (
-          <aside aria-label="Sidebar" className={`flex flex-col border-line bg-surface ${mobile ? "min-w-0 flex-1" : "w-64 shrink-0 border-r"}`}>
+          <aside aria-label="Sidebar" style={!mobile && panel === "chat" ? { width: chatWidth } : undefined} className={`relative flex flex-col border-line bg-surface ${mobile ? "min-w-0 flex-1" : panel === "chat" ? "shrink-0 border-r" : "w-64 shrink-0 border-r"}`}>
             {mobile && (
               <button onClick={() => setMview(lastMain.current)} className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-left text-sm text-muted hover:text-fg">
                 <ArrowLeft size={16} /> {t("mobile.back")}
@@ -900,7 +972,17 @@ export default function EditorPage({ id }: { id: string }) {
             {panel === "search" && <SearchPanel texts={texts} rev={rev} onOpen={openFile} onReplaceAll={replaceAll} />}
             {panel === "outline" && <OutlinePanel file={active} text={activeText} cursorLine={editor.current?.cursorLine() ?? 1} memory={outlineMemory.current} onJump={(l) => openFile(active, l)} />}
             {panel === "improve" && <ProblemsPanel diagnostics={diags} missing={missing} onOpen={openFile} run={agentRun} onFix={fixWithAi} onSettings={() => setDlg({ kind: "settings" })} />}
+            {panel === "chat" && (
+              <Suspense fallback={null}>
+                <ChatPanel projectId={id} ws={agentWs} services={agentServices} paths={files.filter((f) => typeof contents.current.get(f.path) === "string").map((f) => f.path)}
+                  problems={toProblems(diags)} missing={toMissing(missing)} language={languageName(locale)} onOpenFile={(p) => openFile(p)} onSettings={() => setDlg({ kind: "settings" })} />
+              </Suspense>
+            )}
             </div>
+            {!mobile && panel === "chat" && (
+              <div role="separator" aria-orientation="vertical" aria-label={t("editor.view.chatPanel")} tabIndex={0} onPointerDown={startChatResize} onKeyDown={resizeChatByKey}
+                className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize hover:bg-accent/30 focus-visible:bg-accent/40" />
+            )}
           </aside>
         )}
 

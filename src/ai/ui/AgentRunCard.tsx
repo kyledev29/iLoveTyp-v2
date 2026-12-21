@@ -1,28 +1,8 @@
 import { AlertTriangle, CheckCircle2, Loader2, Square, Undo2, X, XCircle } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui";
-import { continueRun, dismissRun, revertRun, stopRun, type RunView, type StepView } from "../store";
-
-type T = ReturnType<typeof useI18n>["t"];
-const str = (v: unknown) => (typeof v === "string" ? v : "");
-
-/** One line for a tool call: what the agent did. */
-function toolLabel(t: T, s: StepView): string {
-  const a = (s.input ?? {}) as Record<string, unknown>;
-  switch (s.name) {
-    case "list_files": return t("ai.tool.list_files");
-    case "read_file": return t("ai.tool.read_file", { path: str(a.path) });
-    case "edit_file": return t("ai.tool.edit_file", { path: str(a.path) });
-    case "write_file": return t("ai.tool.write_file", { path: str(a.path) });
-    case "search": return t("ai.tool.search", { query: str(a.query) });
-    case "compile": return t("ai.tool.compile");
-    case "search_packages": return t("ai.tool.search_packages", { query: str(a.query) });
-    case "read_package_readme": return t("ai.tool.read_package_readme", { name: str(a.name) });
-    case "read_skill": return t("ai.tool.read_skill", { name: str(a.name) });
-    case "finish_task": return t("ai.tool.finish_task");
-    default: return s.name ?? "";
-  }
-}
+import { continueRun, dismissRun, revertRun, stopRun, type RunView } from "../store";
+import { toolLabel } from "./labels";
 
 export function AgentRunCard({ run, onSettings }: { run: RunView; onSettings: () => void }) {
   const { t } = useI18n();
