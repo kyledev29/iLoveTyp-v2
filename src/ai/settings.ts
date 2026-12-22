@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 
 export type ProviderId = "openai" | "anthropic" | "google" | "openrouter" | "openai-compatible";
-export const PROVIDERS: { id: ProviderId; label: string; modelHint: string; needsUrl: boolean; /** Whether the usual models of this provider take pictures and PDFs (the default of the two switches of a profile). */ files: boolean }[] = [
-  { id: "openai", label: "OpenAI", modelHint: "gpt-4.1", needsUrl: false, files: true },
-  { id: "anthropic", label: "Anthropic", modelHint: "claude-sonnet-4-5", needsUrl: false, files: true },
-  { id: "google", label: "Google Gemini", modelHint: "gemini-2.5-pro", needsUrl: false, files: true },
-  { id: "openrouter", label: "OpenRouter", modelHint: "anthropic/claude-sonnet-4.5", needsUrl: false, files: false },
-  { id: "openai-compatible", label: "OpenAI-compatible (Ollama, LM Studio, …)", modelHint: "llama3.1", needsUrl: true, files: false },
+export const PROVIDERS: { id: ProviderId; label: string; modelHint: string; needsUrl: boolean; /** The address filled in when this provider is chosen (the user may change it). */ baseUrl: string; /** Whether the usual models of this provider take pictures and PDFs (the default of the two switches of a profile). */ files: boolean }[] = [
+  { id: "openai", label: "OpenAI", modelHint: "gpt-4.1", needsUrl: false, baseUrl: "https://api.openai.com/v1", files: true },
+  { id: "anthropic", label: "Anthropic", modelHint: "claude-sonnet-4-5", needsUrl: false, baseUrl: "https://api.anthropic.com/v1", files: true },
+  { id: "google", label: "Google Gemini", modelHint: "gemini-2.5-pro", needsUrl: false, baseUrl: "https://generativelanguage.googleapis.com/v1beta", files: true },
+  { id: "openrouter", label: "OpenRouter", modelHint: "anthropic/claude-sonnet-4.5", needsUrl: false, baseUrl: "https://openrouter.ai/api/v1", files: false },
+  { id: "openai-compatible", label: "OpenAI-compatible (Ollama, LM Studio, …)", modelHint: "llama3.1", needsUrl: true, baseUrl: "http://localhost:11434/v1", files: false },
 ];
 
 /** One way to reach a model. The user brings the key; it never leaves this browser except in requests to the provider. */
@@ -44,7 +44,7 @@ function load(): AiSettings {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (!raw || typeof raw !== "object") return DEFAULTS;
     const profiles: AiProfile[] = Array.isArray(raw.profiles) ? raw.profiles.filter((p: AiProfile) => p && typeof p.id === "string" && PROVIDERS.some((x) => x.id === p.provider)).map((p: AiProfile) => ({
-      id: p.id, name: String(p.name ?? ""), provider: p.provider, apiKey: String(p.apiKey ?? ""), model: String(p.model ?? ""), baseUrl: String(p.baseUrl ?? ""),
+      id: p.id, name: String(p.name ?? ""), provider: p.provider, apiKey: String(p.apiKey ?? ""), model: String(p.model ?? ""), baseUrl: String(p.baseUrl ?? "") || (p.provider === "openai-compatible" ? "" : PROVIDERS.find((x) => x.id === p.provider)!.baseUrl),
       acceptsImages: typeof p.acceptsImages === "boolean" ? p.acceptsImages : PROVIDERS.find((x) => x.id === p.provider)!.files,
       acceptsPdf: typeof p.acceptsPdf === "boolean" ? p.acceptsPdf : PROVIDERS.find((x) => x.id === p.provider)!.files,
     })) : [];
@@ -75,13 +75,16 @@ export function saveProfile(p: AiProfile) {
 }
 export function newProfile(provider: ProviderId = "openai"): AiProfile {
   const meta = PROVIDERS.find((x) => x.id === provider)!;
-  return { id: crypto.randomUUID(), name: meta.label, provider, apiKey: "", model: "", baseUrl: "", acceptsImages: meta.files, acceptsPdf: meta.files };
+  return { id: crypto.randomUUID(), name: meta.label, provider, apiKey: "", model: "", baseUrl: meta.baseUrl, acceptsImages: meta.files, acceptsPdf: meta.files };
 }
 export function removeProfile(id: string) {
   const profiles = state.profiles.filter((p) => p.id !== id);
   commit({ ...state, profiles, activeId: state.activeId === id ? profiles[0]?.id ?? null : state.activeId });
 }
 export const activeProfile = (s: AiSettings = state) => s.profiles.find((p) => p.id === s.activeId) ?? null;
+
+/** The address a provider listens on unless the user changes it. */
+export const defaultBaseUrl = (provider: ProviderId) => PROVIDERS.find((x) => x.id === provider)!.baseUrl;
 
 /** Enough to try a request: a model, and a key (a local server may do without one) or an address. */
 export function isConfigured(p: AiProfile | null): p is AiProfile {

@@ -31,7 +31,7 @@ export function AgentRunCard({ run, onSettings }: { run: RunView; onSettings: ()
           {detail && <p className="mt-1 break-words text-xs text-muted">{detail}</p>}
         </div>
         {running
-          ? <button onClick={stopRun} title={t("ai.stop")} aria-label={t("ai.stop")} className="shrink-0 rounded p-1 text-muted hover:bg-bg hover:text-fg"><Square size={14} /></button>
+          ? <button onClick={stopRun} title={t("ai.stop")} aria-label={t("ai.stop")} className="shrink-0 rounded border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20 p-1"><Square size={14} /></button>
           : <button onClick={dismissRun} title={t("ai.dismiss")} aria-label={t("ai.dismiss")} className="shrink-0 rounded p-1 text-muted hover:bg-bg hover:text-fg"><X size={14} /></button>}
       </div>
 

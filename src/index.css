@@ -96,3 +96,7 @@ html[data-layout="mobile"] { -webkit-tap-highlight-color: transparent; }
 .md-chat p, .md-chat ul, .md-chat ol, .md-chat pre, .md-chat table, .md-chat blockquote { margin: 0.55em 0; }
 .md-chat pre { padding: 0.6rem 0.75rem; }
 .md-chat pre code { font-size: 0.78rem; }
+
+/* The chat box is one framed control: no second ring around the text field, and a placeholder that never wraps or spills. */
+.chat-input, .chat-input:focus, .chat-input:focus-visible { outline: none; box-shadow: none; }
+.chat-input::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -100,7 +100,7 @@ function TurnView({ turn, last, live, onOpenFile, onSettings }: { turn: Turn; la
       {running && (
         <div className="flex items-center gap-2 text-xs text-muted">
           <Loader2 size={14} className="animate-spin text-accent" />{t("ai.chat.round", { round: Math.max(1, turn.round), max: turn.maxRounds })}
-          <button onClick={stopChat} title={t("ai.chat.stop")} aria-label={t("ai.chat.stop")} className="ml-auto rounded border border-line p-1 hover:bg-sunken hover:text-fg"><Square size={12} /></button>
+          <button onClick={stopChat} title={t("ai.chat.stop")} aria-label={t("ai.chat.stop")} className="ml-auto rounded border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20 p-1"><Square size={12} /></button>
         </div>
       )}
       {turn.status === "limit" && (
@@ -218,7 +218,7 @@ function Composer({ projectId, ws, services, paths, problems, missing, language,
           ))}
         </ul>
       )}
-      <div className="relative rounded-lg border border-line bg-bg focus-within:border-accent">
+      <div className="relative rounded-lg border border-line bg-bg">
         {mention && options.length > 0 && (
           <ul role="listbox" className="absolute bottom-full left-0 right-0 z-20 mb-1 max-h-48 overflow-y-auto rounded-md border border-line bg-surface py-1 text-xs shadow-lg">
             {options.map((p, i) => (
@@ -231,7 +231,7 @@ function Composer({ projectId, ws, services, paths, problems, missing, language,
         <textarea ref={box} rows={1} value={text} placeholder={t("ai.chat.placeholder")} aria-label={t("ai.chat.placeholder")}
           onChange={(e) => { setChat({ draft: e.target.value }); setCaret(e.target.selectionStart); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKeyDown}
-          className="block max-h-40 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-sm outline-none" />
+          className="chat-input block max-h-40 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-sm" />
         <div className="flex items-center gap-1 px-1.5 pb-1.5">
           <input ref={picker} type="file" multiple hidden onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
           <button onClick={() => picker.current?.click()} disabled={pending.length >= MAX_FILES} title={pending.length >= MAX_FILES ? t("ai.chat.tooMany", { max: MAX_FILES }) : t("ai.chat.attach")} aria-label={t("ai.chat.attach")} className="rounded p-1.5 text-muted hover:bg-sunken hover:text-fg disabled:opacity-40"><Paperclip size={16} /></button>
@@ -242,7 +242,7 @@ function Composer({ projectId, ws, services, paths, problems, missing, language,
           )}
           <span className="flex-1" />
           {running
-            ? <button onClick={stopChat} title={t("ai.chat.stop")} aria-label={t("ai.chat.stop")} className="rounded-md bg-sunken p-1.5 hover:text-fg"><Square size={16} /></button>
+            ? <button onClick={stopChat} title={t("ai.chat.stop")} aria-label={t("ai.chat.stop")} className="rounded-md border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20 p-1.5"><Square size={16} /></button>
             : <button onClick={send} disabled={!canSend} title={hasError ? t("ai.chat.fixErrors") : t("ai.chat.send")} aria-label={t("ai.chat.send")} className="rounded-md bg-accent p-1.5 text-accent-fg hover:brightness-110 disabled:opacity-40"><ArrowUp size={16} /></button>}
         </div>
       </div>

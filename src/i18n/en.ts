@@ -91,8 +91,8 @@ export const en = {
   },
   ai: {
     chat: {
-      new: "New chat", newTitle: "Start a new conversation", placeholder: "Ask about your document, or ask for a change… (@ mentions a file)", send: "Send", stop: "Stop",
-      attach: "Attach a file", model: "Model", noModel: "Add an AI model to start chatting.", hint: "Enter sends · Shift+Enter adds a line",
+      new: "New chat", newTitle: "Start a new conversation", placeholder: "Ask or request a change…", send: "Send", stop: "Stop",
+      attach: "Attach a file", model: "Model", noModel: "Add an AI model to start chatting.", hint: "Enter sends · Shift+Enter adds a line · @ mentions a file",
       emptyTitle: "Ask, or ask for a change",
       emptyText: "The assistant sees your files, the open file, your selection and the compile errors. It edits your project directly, and you can undo what it did.",
       s1: "Explain what this document does", s2: "Fix typos in the selected text", s3: "Add a title page and a table of contents",
@@ -130,8 +130,7 @@ export const en = {
     ai: {
       intro: "Bring your own key. Requests go straight from this browser to the provider you choose. The key is stored on this device only, without encryption, and the text of your project is sent to the provider when you use AI.",
       models: "Models", add: "Add a model", none: "No model yet. Add one to use AI.", use: "Use this model", inUse: "In use",
-      name: "Name", provider: "Provider", apiKey: "API key", apiKeyOptional: "API key (optional for local servers)", model: "Model", baseUrl: "Base URL", baseUrlHint: "Example: http://localhost:11434/v1",
-      baseUrlOptional: "Base URL (optional, for proxies)", test: "Test connection", testing: "Testing…", testOk: "Connected.", remove: "Remove",
+      name: "Name", provider: "Provider", apiKey: "API key", apiKeyOptional: "API key (optional for local servers)", model: "Model", baseUrl: "Base URL", baseUrlHint: "Filled in for the provider. Change it to use a proxy or your own server.", baseUrlReset: "Use default", test: "Test connection", testing: "Testing…", testOk: "Connected.", remove: "Remove",
       stream: "Show edits as they are written", streamHint: "The assistant's changes appear in the editor line by line while it writes. When off, each change lands as one block.",
       custom: "Your instructions", customHint: "Rules the assistant follows in every project: tone, the language of your documents, packages you prefer.",
       acceptsImages: "This model accepts pictures", acceptsPdf: "This model accepts PDF files", acceptsHint: "When a switch is off, a PDF is read as text and a picture is refused.",

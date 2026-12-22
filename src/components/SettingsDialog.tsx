@@ -4,7 +4,7 @@ import { useI18n, locales } from "../i18n";
 import { navigate } from "../router";
 import { APP } from "../app-info";
 import { readableOn, resetSettings, updateSettings, useSettings, type CompileMode, type LayoutMode, type Settings, type Theme } from "../storage/settings";
-import { PROVIDERS, activeProfile, newProfile, removeProfile, saveProfile, setActiveProfile, setCustomInstructions, setMaxRounds, setStreamEdits, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
+import { PROVIDERS, activeProfile, defaultBaseUrl, newProfile, removeProfile, saveProfile, setActiveProfile, setCustomInstructions, setMaxRounds, setStreamEdits, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
 import { testProfile } from "../ai/providers";
 import { ALL_TOOLS, DEFAULT_HIDDEN_TOOLS, TOOL_GROUPS, hiddenToolSet } from "../editor/toolbarConfig";
 import { listPackages, removePackage, type PkgRecord } from "../packages/store";
@@ -149,21 +149,23 @@ function AiSection() {
 
         {p && meta && (
           <div className="mt-4 space-y-3 rounded-md border border-line p-3">
+            <Field label={t("settings.ai.name")}><input value={p.name} onChange={(e) => edit({ name: e.target.value })} className={input} /></Field>
             <Field label={t("settings.ai.provider")}>
-              <select value={p.provider} onChange={(e) => edit({ provider: e.target.value as ProviderId, name: PROVIDERS.find((v) => v.id === e.target.value)!.label })} className={input}>
+              {/* Choosing a provider fills in its name and address; both can be edited afterwards. */}
+              <select value={p.provider} onChange={(e) => { const id = e.target.value as ProviderId; edit({ provider: id, name: PROVIDERS.find((v) => v.id === id)!.label, baseUrl: defaultBaseUrl(id) }); }} className={input}>
                 {PROVIDERS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
               </select>
             </Field>
-            <Field label={t("settings.ai.name")}><input value={p.name} onChange={(e) => edit({ name: e.target.value })} className={input} /></Field>
+            <Field label={t("settings.ai.baseUrl")} hint={t("settings.ai.baseUrlHint")}>
+              <div className="flex gap-2">
+                <input value={p.baseUrl} spellCheck={false} inputMode="url" placeholder={meta.baseUrl} onChange={(e) => edit({ baseUrl: e.target.value })} className={input} />
+                {p.baseUrl.trim() !== meta.baseUrl && <Button type="button" onClick={() => edit({ baseUrl: meta.baseUrl })}>{t("settings.ai.baseUrlReset")}</Button>}
+              </div>
+            </Field>
+            <Field label={t("settings.ai.model")}><input value={p.model} placeholder={meta.modelHint} spellCheck={false} onChange={(e) => edit({ model: e.target.value })} className={input} /></Field>
             <Field label={p.provider === "openai-compatible" ? t("settings.ai.apiKeyOptional") : t("settings.ai.apiKey")}>
               <input type="password" autoComplete="off" spellCheck={false} value={p.apiKey} onChange={(e) => edit({ apiKey: e.target.value })} className={input} />
             </Field>
-            <Field label={t("settings.ai.model")}><input value={p.model} placeholder={meta.modelHint} spellCheck={false} onChange={(e) => edit({ model: e.target.value })} className={input} /></Field>
-            {(meta.needsUrl || p.provider === "openai" || p.provider === "anthropic" || p.provider === "google") && (
-              <Field label={meta.needsUrl ? t("settings.ai.baseUrl") : t("settings.ai.baseUrlOptional")} hint={meta.needsUrl ? t("settings.ai.baseUrlHint") : undefined}>
-                <input value={p.baseUrl} spellCheck={false} onChange={(e) => edit({ baseUrl: e.target.value })} className={input} />
-              </Field>
-            )}
             <div>
               <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={p.acceptsImages} onChange={(e) => edit({ acceptsImages: e.target.checked })} className="size-4 accent-[var(--accent)]" />{t("settings.ai.acceptsImages")}</label>
               <label className="mt-1.5 flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={p.acceptsPdf} onChange={(e) => edit({ acceptsPdf: e.target.checked })} className="size-4 accent-[var(--accent)]" />{t("settings.ai.acceptsPdf")}</label>
@@ -236,7 +238,8 @@ function ToolbarTools() {
   );
 }
 
-type Section = "general" | "appearance" | "editor" | "preview" | "ai" | "storage" | "shortcuts" | "about";
+type Section = SettingsSection;
+export type SettingsSection = "general" | "appearance" | "editor" | "preview" | "ai" | "storage" | "shortcuts" | "about";
 const SECTIONS: { id: Section; icon: ReactNode }[] = [
   { id: "general", icon: <SlidersHorizontal size={16} /> },
   { id: "appearance", icon: <Brush size={16} /> },

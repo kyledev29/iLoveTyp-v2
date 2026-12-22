@@ -44,7 +44,7 @@ import { ExportDialog } from "../components/ExportDialog";
 import { downloadBlob as download } from "../lib/download";
 import { MAX_BYTES, MAX_FILES, hasDirectory, pickedFromInput, planImport, readDrop, type Picked } from "../lib/folderImport";
 import { exportPdf as exportPdfFile } from "../project/exporter";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDialog, type SettingsSection } from "../components/SettingsDialog";
 import { Button, BrandNavigation } from "../components/ui";
 import { navigate } from "../router";
 
@@ -70,7 +70,7 @@ const under = (path: string, root: string) => path === root || path.startsWith(r
 type Dlg =
   | { kind: "prompt"; title: string; initial: string; onSubmit: (v: string) => void }
   | { kind: "confirm"; title: string; body: string; onOk: () => void }
-  | { kind: "settings" }
+  | { kind: "settings"; section?: SettingsSection }
   | { kind: "export"; pages: number; current: number }
   | { kind: "image"; tab: ImageTab }
   | { kind: "link"; selected: string }
@@ -971,11 +971,11 @@ export default function EditorPage({ id }: { id: string }) {
               onDuplicate={(p) => void duplicate(p)} onDownload={downloadFile} onUploadRequest={requestUpload} onUploadFolderRequest={requestUploadFolder} onUploadDrop={importDrop} onPin={pin} onMoveTo={moveTo} touch={mobile} />}
             {panel === "search" && <SearchPanel texts={texts} rev={rev} onOpen={openFile} onReplaceAll={replaceAll} />}
             {panel === "outline" && <OutlinePanel file={active} text={activeText} cursorLine={editor.current?.cursorLine() ?? 1} memory={outlineMemory.current} onJump={(l) => openFile(active, l)} />}
-            {panel === "improve" && <ProblemsPanel diagnostics={diags} missing={missing} onOpen={openFile} run={agentRun} onFix={fixWithAi} onSettings={() => setDlg({ kind: "settings" })} />}
+            {panel === "improve" && <ProblemsPanel diagnostics={diags} missing={missing} onOpen={openFile} run={agentRun} onFix={fixWithAi} onSettings={() => setDlg({ kind: "settings", section: "ai" })} />}
             {panel === "chat" && (
               <Suspense fallback={null}>
                 <ChatPanel projectId={id} ws={agentWs} services={agentServices} paths={files.filter((f) => typeof contents.current.get(f.path) === "string").map((f) => f.path)}
-                  problems={toProblems(diags)} missing={toMissing(missing)} language={languageName(locale)} onOpenFile={(p) => openFile(p)} onSettings={() => setDlg({ kind: "settings" })} />
+                  problems={toProblems(diags)} missing={toMissing(missing)} language={languageName(locale)} onOpenFile={(p) => openFile(p)} onSettings={() => setDlg({ kind: "settings", section: "ai" })} />
               </Suspense>
             )}
             </div>
@@ -1092,7 +1092,7 @@ export default function EditorPage({ id }: { id: string }) {
       <input ref={(el) => { folderInput.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" multiple hidden onChange={(e) => { void importPicked(pickedFromInput(Array.from(e.target.files ?? [])), uploadDir.current); e.target.value = ""; }} />
 
       {presenting && <Presenter svg={presenting.svg} pages={ctrl.current?.pages ?? []} start={presenting.start} onClose={() => setPresenting(null)} />}
-      {dlg?.kind === "settings" && <SettingsDialog onClose={() => setDlg(null)} />}
+      {dlg?.kind === "settings" && <SettingsDialog initial={dlg.section} onClose={() => setDlg(null)} />}
       {dlg?.kind === "confirm" && (
         <Dialog title={dlg.title} onClose={() => setDlg(null)} footer={<><Button variant="ghost" onClick={() => setDlg(null)}>{t("common.cancel")}</Button><Button variant="danger" onClick={() => { dlg.onOk(); setDlg(null); }}>{t("common.delete")}</Button></>}>
           <p className="text-sm text-muted">{dlg.body}</p>
