@@ -4,6 +4,7 @@ import { compactHistory, dropBinary } from "./compact";
 import { writeStored } from "./chatDb";
 import { applyToTurn, getChat, patchTurn, setChat, setChatHandle, type Turn } from "./chatStore";
 import { runAgent } from "./engine";
+import { handoffAfter, handoffBefore } from "../timeline/handoff";
 import { acquire, currentOwner, release } from "./lock";
 import { createModel } from "./providers";
 import { activeProfile, getAiSettings, isConfigured } from "./settings";
@@ -85,6 +86,12 @@ function createStreamer(ws: AgentWorkspace) {
   };
 }
 
+/** One line for the timeline: the first line of the assistant's last message. */
+function turnSummary(turnId: string): string {
+  const last = getChat().turns.find((t) => t.id === turnId)?.steps.filter((s) => s.kind === "text").at(-1)?.text ?? "";
+  return last.replace(/[`*_#>]/g, "").trim().split("\n")[0].slice(0, 160);
+}
+
 const slimInput = (input: unknown) => {
   const a = (input ?? {}) as Record<string, unknown>;
   return Object.fromEntries(["path", "query", "name"].filter((k) => typeof a[k] === "string").map((k) => [k, (a[k] as string).slice(0, 200)]));
@@ -105,6 +112,7 @@ async function drive(turnId: string, user?: string | UserContent, throttleMs?: n
   const ctl = new AbortController();
   l.controller = ctl;
   patchTurn(turnId, { status: "running", round: 0, maxRounds, error: undefined });
+  await handoffBefore(); // the user's edits become a snapshot before the AI changes anything
   const streamer = createStreamer(l.tracked.ws);
   const ws = l.tracked.ws;
   const onEvent = (e: AgentEvent) => {
@@ -121,11 +129,12 @@ async function drive(turnId: string, user?: string | UserContent, throttleMs?: n
       streamTools: settings.streamEdits && ws.stream ? ["write_file", "edit_file"] : [], throttleMs,
     });
     await streamer.stop();
-    if (live !== l) return; // the chat was cleared or the project closed meanwhile
+    if (live !== l) { await handoffAfter({ summary: "", status: out.status }); return; } // the chat was cleared or the project closed meanwhile
     l.controller = null;
     const prev = getChat().turns.find((t) => t.id === turnId);
     setChat({ history: out.messages });
     patchTurn(turnId, { status: out.status, error: out.error, changes: l.tracked.changes(), usage: { input: (prev?.usage.input ?? 0) + out.usage.input, output: (prev?.usage.output ?? 0) + out.usage.output } });
+    await handoffAfter({ summary: turnSummary(turnId), status: out.status });
     await persist();
   } finally { release("chat"); }
 }

@@ -4,7 +4,6 @@ export type Theme = "light" | "dark" | "system";
 export type ViewMode = "grid" | "list";
 export type SortBy = "modified" | "created" | "name";
 export type SortDir = "desc" | "asc";
-export type CompileMode = "typing" | "save";
 export type LayoutMode = "auto" | "desktop" | "mobile";
 
 export interface Settings {
@@ -33,9 +32,10 @@ export interface Settings {
   toolbarHidden: string[];
   // preview
   defaultZoom: number;
-  compileMode: CompileMode;
   compileDelay: number;
-  autosaveDelay: number;
+  /** The timeline keeps at most this many snapshots per project, and at most this much data (MB). */
+  timelineMaxSnapshots: number;
+  timelineMaxMb: number;
 }
 
 export const DEFAULT_ACCENT = "#0e7c86";
@@ -59,9 +59,9 @@ export const defaults: Settings = {
   showToolbar: true,
   toolbarHidden: ["strike", "quote", "rule"],
   defaultZoom: 1,
-  compileMode: "typing",
   compileDelay: 150,
-  autosaveDelay: 600,
+  timelineMaxSnapshots: 100,
+  timelineMaxMb: 200,
 };
 
 const KEY = "ilovetyp.settings.v1";

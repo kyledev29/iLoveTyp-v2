@@ -20,8 +20,9 @@ import { buildSkills } from "../src/ai/skills/registry.ts";
 import { buildSystemPrompt } from "../src/ai/prompts/build.ts";
 import { getChat, loadChatFor, setChat, continueChat, undoLastTurn, resetChat } from "../src/ai/chatStore.ts";
 import { sendMessage } from "../src/ai/chatRunner.ts";
-import { setStreamEdits } from "../src/ai/settings.ts";
+import { setMaxRounds, setStreamEdits } from "../src/ai/settings.ts";
 import { acquire, release } from "../src/ai/lock.ts";
+import { setHandoffHandler } from "../src/timeline/handoff.ts";
 import type { AgentServices, AgentWorkspace } from "../src/ai/types.ts";
 
 let failed = 0;
@@ -295,7 +296,25 @@ const langs = { language: "English", resources };
   ok("text attachments are in the context, images travel as parts", Array.isArray(userMsg.content) && userMsg.content[0].text.includes('<attachment name="notes.txt">') && userMsg.content[1].type === "file" && userMsg.content[1].mediaType === "image/png");
   eq("the turn lists its attachments", getChat().turns.at(-1)!.attachments, [{ name: "notes.txt", kind: "text" }, { name: "pic.png", kind: "image" }]);
 
-  // 7. switching projects
+  // 7. the timeline is told where work changes hands
+  {
+    const calls: string[] = [];
+    const h2 = fakeWs({ "main.typ": "= A\nHello world\n" });
+    setHandoffHandler({ before: async () => { calls.push("before:" + h2.store.get("main.typ")!.length); }, after: async (i) => { calls.push(`after:${i.status}:${i.summary}:${h2.store.get("main.typ")!.length}`); } });
+    const inp = { path: "main.typ", old_str: "Hello world", new_str: "Hi" };
+    await sendMessage({ projectId: "p1", ws: h2.ws, services, text: "Shorten", files: [], mentions: [], problems: [], missing: [], ...langs, model: scripted([{ calls: [{ name: "edit_file", input: inp }] }, { text: "**Shortened** the greeting.\nDone." }]) });
+    eq("before the edit and after it, with the assistant's first line as the summary", calls, ["before:16", "after:done:Shortened the greeting.:7"]);
+    calls.length = 0;
+    setMaxRounds(1);
+    const lim = scripted([{ calls: [{ name: "read_file", input: { path: "main.typ" } }] }, { text: "ok" }]);
+    await sendMessage({ projectId: "p1", ws: h2.ws, services, text: "Look", files: [], mentions: [], problems: [], missing: [], ...langs, model: lim });
+    await continueChat();
+    eq("a paused run hands over too, and continuing starts with a new handover", calls.map((c) => c.split(":").slice(0, 2).join(":")), ["before:7", "after:limit", "before:7", "after:done"]);
+    setMaxRounds(5);
+    setHandoffHandler(null);
+  }
+
+  // 8. switching projects
   resetChat();
   eq("reset forgets the state", [getChat().projectId, getChat().turns.length], [null, 0]);
   setChat({});

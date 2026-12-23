@@ -1,4 +1,5 @@
 import { deleteStored } from "../ai/chatDb";
+import { idbStorage } from "../timeline/idb";
 import { useCallback, useEffect, useState } from "react";
 import { copyProject, createProjectFiles, removeProjectFiles } from "../project/fs";
 
@@ -70,6 +71,7 @@ export async function deleteProject(id: string) {
   await run("projects", "readwrite", (s) => s.delete(id));
   await removeProjectFiles(id);
   void deleteStored(id); // its AI chat goes with it
+  void idbStorage.deleteProject(id).catch(() => {}); // and its history
 }
 
 export async function createFolder(name: string): Promise<Folder> {

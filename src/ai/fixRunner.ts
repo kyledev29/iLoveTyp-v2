@@ -5,6 +5,7 @@ import { createModel } from "./providers";
 import { systemPrompt } from "./prompts";
 import { SKILLS } from "./skills";
 import { activeProfile, getAiSettings, isConfigured } from "./settings";
+import { handoffAfter, handoffBefore } from "../timeline/handoff";
 import { acquire, currentOwner, release } from "./lock";
 import { getRun, patchRun, reduceSteps, replaceRun, setHandle, type RunView } from "./store";
 import { createTools } from "./tools";
@@ -42,7 +43,9 @@ async function drive2(s: Session, user?: string) {
   const ctl = new AbortController();
   s.controller = ctl;
   patchRun({ status: "running", round: 0, maxRounds, error: undefined, summary: "" });
+  await handoffBefore(); // the user's edits become a snapshot before the AI changes anything
   const out = await runAgent({ model: s.model, system: s.system, history: s.history, user, tools: s.tools, maxRounds, signal: ctl.signal, onEvent: apply });
+  await handoffAfter({ summary: out.summary, status: out.status }); // and what the AI did becomes the next one
   if (session !== s) return; // the run was dismissed or the editor closed meanwhile
   s.history = out.messages;
   s.controller = null;

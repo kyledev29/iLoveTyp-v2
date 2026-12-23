@@ -1,9 +1,14 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { undo, redo } from "@codemirror/commands";
 import { gotoLine as cmGotoLine, openSearchPanel } from "@codemirror/search";
-import { ArrowLeft, Bug, Download, Eye, FolderTree, ListTree, Minus, Pencil, Pin, Play, Plus, Search, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Bug, Download, Eye, FolderTree, History, ListTree, Minus, Pencil, Pin, Play, Plus, Search, Sparkles, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { EditorSnapshot } from "../ai/types";
+import { Timeline } from "../timeline/controller";
+import { setHandoffHandler } from "../timeline/handoff";
+import { idbStorage } from "../timeline/idb";
+import { setTimeline } from "../timeline/store";
+import type { TimelineHost } from "../timeline/types";
 import { toMissing, toProblems, languageName } from "../ai/adapt";
 import { startFix } from "../ai/actions";
 import { resetRun, useAgentRun } from "../ai/store";
@@ -54,10 +59,13 @@ const PdfViewer = lazy(() => import("../editor/PdfViewer"));
 
 /** What one compile found; the AI agent reads it after editing. */
 interface CompileOutcome { diagnostics: Diagnostic[]; missing: MissingPackageInfo[]; hasError: boolean }
-type PanelId = "files" | "search" | "outline" | "improve" | "chat";
+type PanelId = "files" | "search" | "outline" | "improve" | "chat" | "timeline";
+/** Edits are written to disk this long after the last keystroke. */
+const AUTOSAVE_MS = 600;
 /** The chat is wider than the other panels, and its width can be dragged. */
 const CHAT_WIDTH_KEY = "ilovetyp.chatWidth";
 const clampChatWidth = (w: number) => Math.round(Math.min(Math.max(w, 300), Math.min(720, window.innerWidth * 0.6)));
+const TimelinePanel = lazy(() => import("../timeline/TimelinePanel").then((m) => ({ default: m.TimelinePanel })));
 const ChatPanel = lazy(() => import("../ai/ui/ChatPanel").then((m) => ({ default: m.ChatPanel })));
 type Layout = "both" | "editor" | "preview";
 /** Mobile shows exactly one of these at a time. */
@@ -92,12 +100,15 @@ export default function EditorPage({ id }: { id: string }) {
   const [engine, setEngine] = useState<"loading" | "ready" | "error">("loading");
   const [engineError, setEngineError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const timelineRef = useRef<Timeline | null>(null);
   const [status, setStatus] = useState<{ compiling: boolean; ms?: number; failed?: boolean; error?: string }>({ compiling: false });
   const [diags, setDiags] = useState<Diagnostic[]>([]);
   const [missing, setMissing] = useState<MissingPackageInfo[]>([]);
   const [notice, setNotice] = useState("");
   const [panel, setPanel] = useState<PanelId | null>("files");
   const [chatWidth, setChatWidth] = useState(() => clampChatWidth(Number(localStorage.getItem(CHAT_WIDTH_KEY)) || 380));
+  const widePanel = panel === "chat" || panel === "timeline"; // these two get the draggable width
   const chatWidthRef = useRef(chatWidth); chatWidthRef.current = chatWidth;
   const startChatResize = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -208,6 +219,7 @@ export default function EditorPage({ id }: { id: string }) {
       if (d !== undefined) await writeFile(id, p, d as Uint8Array | string);
     }
     if (paths.length) await touchProject(id);
+    setSaving(dirty.current.size > 0);
   }, [id]);
 
   useEffect(() => {
@@ -262,6 +274,7 @@ export default function EditorPage({ id }: { id: string }) {
   /* ---------- file operations ---------- */
   const putFile = useCallback(async (path: string, data: FileData) => {
     contents.current.set(path, data);
+    timelineRef.current?.markDirty();
     await writeFile(id, path, data as Uint8Array | string);
     void getCompiler().client.setFile(path, data);
   }, [id]);
@@ -272,10 +285,12 @@ export default function EditorPage({ id }: { id: string }) {
     contents.current.set(path, text);
     dirty.current.add(path);
     void getCompiler().client.setFile(path, text);
-    if (settingsRef.current.compileMode === "typing") scheduleCompile();
+    timelineRef.current?.markDirty();
+    scheduleCompile();
     scheduleRev();
+    setSaving(true);
     window.clearTimeout(timers.current.save);
-    timers.current.save = window.setTimeout(() => void flush(), settingsRef.current.autosaveDelay);
+    timers.current.save = window.setTimeout(() => void flush(), AUTOSAVE_MS);
   }, [flush, scheduleCompile]);
 
   const applyJump = () => {
@@ -330,6 +345,7 @@ export default function EditorPage({ id }: { id: string }) {
   };
 
   const move = async (from: string, to: string) => {
+    timelineRef.current?.markDirty();
     try {
       await flush();
       await moveEntry(id, from, to);
@@ -352,6 +368,7 @@ export default function EditorPage({ id }: { id: string }) {
   };
 
   const remove = async (path: string) => {
+    timelineRef.current?.markDirty();
     await flush();
     await removeEntry(id, path);
     const { client } = getCompiler();
@@ -370,7 +387,7 @@ export default function EditorPage({ id }: { id: string }) {
   };
 
   const askDelete = (path: string, kind: "file" | "dir") =>
-    setDlg({ kind: "confirm", title: t("editor.file.deleteTitle", { name: base(path) }), body: kind === "dir" ? t("editor.tree.deleteFolder", { name: base(path) }) : t("project.deleteBody"), onOk: () => void remove(path) });
+    setDlg({ kind: "confirm", title: t("editor.file.deleteTitle", { name: base(path) }), body: kind === "dir" ? t("editor.tree.deleteFolder", { name: base(path) }) : t("project.deleteBody"), onOk: () => void (async () => { await timelineRef.current?.snapshot({ kind: "delete", author: "user", detail: path }); await remove(path); })() });
 
   const duplicate = async (path: string) => {
     const dot = path.lastIndexOf(".");
@@ -492,10 +509,9 @@ export default function EditorPage({ id }: { id: string }) {
     setPresenting({ svg, start: from === "start" ? 0 : c.currentPage(scroller.current!) });
   };
 
-  const saveNow = async () => { await flush(); if (settingsRef.current.compileMode === "save") void run(); };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (e.shiftKey) void exportPdf(); else void saveNow(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (e.shiftKey) void exportPdf(); else setNotice(t("editor.status.autosaved")); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k" && !e.defaultPrevented && !dlg && !toolsOff) { e.preventDefault(); openLink(); }
     };
     addEventListener("keydown", onKey);
@@ -719,6 +735,52 @@ export default function EditorPage({ id }: { id: string }) {
   const chatRunning = isChatRunning(useChat());
   useEffect(() => { void loadChatFor(id); return () => { resetRun(); resetChat(); }; }, [id]); // leaving the project ends its runs and forgets its open chat
 
+  /* ---------- timeline ---------- */
+  // A snapshot is taken where work changes hands or is interrupted: before the AI starts, after it stops, when the
+  // project is left or hidden, before going back to an older state, before something is deleted.
+  const projectReady = !!project;
+  useEffect(() => {
+    if (!projectReady) return;
+    const mine = contents.current; // this project's files, even if another project loads while a last snapshot is still being written
+    const host: TimelineHost = {
+      readAll: () => new Map(mine),
+      apply: async ({ write, remove: gone }) => {
+        await flush();
+        const { client } = getCompiler();
+        for (const p of gone) { await removeEntry(id, p); contents.current.delete(p); dirty.current.delete(p); void client.removeFile(p); }
+        for (const [p, d] of write) await putFile(p, d);
+        await refreshTree();
+        const firstTyp = () => [...contents.current.keys()].find((k) => k.endsWith(".typ")) ?? "";
+        setTabs((ts) => ts.filter((p) => contents.current.has(p)));
+        setActive((a) => (contents.current.has(a) ? a : firstTyp()));
+        if (!contents.current.has(mainRef.current)) { pin(null); setLastTyp(firstTyp()); }
+        setGen((g) => g + 1); // the editor shows the restored text
+        scheduleRev();
+        scheduleCompile();
+      },
+    };
+    const tl = new Timeline(id, idbStorage, host, () => ({ maxNodes: settingsRef.current.timelineMaxSnapshots, maxBytes: settingsRef.current.timelineMaxMb * 1024 * 1024 }));
+    timelineRef.current = tl;
+    setTimeline(tl);
+    setHandoffHandler({
+      before: async () => { await tl.snapshot({ kind: "user", author: "user" }); },
+      after: async (i) => { await tl.snapshot({ kind: "ai", author: "ai", summary: i.summary, detail: i.status === "done" ? "" : i.status }); },
+    });
+    void tl.load();
+    const leave = () => { void tl.snapshot({ kind: "leave", author: "user" }); };
+    const onHide = () => { if (document.visibilityState === "hidden") leave(); };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", leave);
+      setHandoffHandler(null);
+      leave();
+      timelineRef.current = null;
+      setTimeline(null);
+    };
+  }, [id, projectReady]);
+
   /* ---------- insert ---------- */
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
   const insertLang = isMd ? "markdown" : "typst";
@@ -790,7 +852,7 @@ export default function EditorPage({ id }: { id: string }) {
       { label: t("editor.file.uploadFolder"), onClick: () => requestUploadFolder("") },
       { label: t("editor.file.rename"), disabled: !active, onClick: () => askPrompt(t("editor.file.renamePrompt"), active, (v) => void move(active, v.trim().replace(/^\/+/, ""))) },
       { label: t("editor.file.delete"), disabled: !active, onClick: () => askDelete(active, "file") },
-      "sep", { label: t("editor.file.save"), shortcut: "Ctrl-S", onClick: () => void saveNow() }, "sep",
+      "sep",
       { label: t("editor.file.exportMenu"), onClick: openExport },
     ] },
     { label: t("editor.menu.edit"), items: [
@@ -823,6 +885,7 @@ export default function EditorPage({ id }: { id: string }) {
         { label: t("editor.view.outlinePanel"), checked: panel === "outline", onClick: () => togglePanel("outline") },
         { label: t("editor.view.improvePanel"), checked: panel === "improve", onClick: () => togglePanel("improve") },
         { label: t("editor.view.chatPanel"), checked: panel === "chat", onClick: () => togglePanel("chat") },
+        { label: t("editor.view.timelinePanel"), checked: panel === "timeline", onClick: () => togglePanel("timeline") },
       ] },
       "sep",
       ...(mobile ? [
@@ -938,6 +1001,7 @@ export default function EditorPage({ id }: { id: string }) {
         leading={<BrandNavigation mode="back" onClick={() => navigate("/")} label={t("editor.back")} />}
         center={mobile ? <span className="text-fg">{project?.name}</span> : <>{project?.name} <span className="mx-1">›</span> <span className="text-fg">{active || "—"}</span></>}
         right={<>
+          <span className="hidden text-xs text-muted lg:inline-block" aria-live="polite">{saving ? t("editor.status.saving") : t("editor.status.saved")}</span>
           <span className="hidden min-w-36 text-right text-xs tabular-nums text-muted lg:inline-block" aria-live="polite">
             {status.compiling ? t("editor.status.compiling") : status.failed ? t("editor.status.failed") : status.ms !== undefined ? t("editor.status.compiled", { ms: status.ms }) : ""}
           </span>
@@ -956,10 +1020,11 @@ export default function EditorPage({ id }: { id: string }) {
           {rail("outline", t("editor.panels.outline"), <ListTree size={19} />)}
           {rail("improve", t("editor.panels.improve"), <Bug size={19} />, errorCount + missing.length, agentRun?.status === "running")}
           {rail("chat", t("editor.panels.chat"), <Sparkles size={19} />, undefined, chatRunning)}
+          {rail("timeline", t("editor.panels.timeline"), <History size={19} />)}
         </>} />
 
         {sidebarOpen && (
-          <aside aria-label="Sidebar" style={!mobile && panel === "chat" ? { width: chatWidth } : undefined} className={`relative flex flex-col border-line bg-surface ${mobile ? "min-w-0 flex-1" : panel === "chat" ? "shrink-0 border-r" : "w-64 shrink-0 border-r"}`}>
+          <aside aria-label="Sidebar" style={!mobile && widePanel ? { width: chatWidth } : undefined} className={`relative flex flex-col border-line bg-surface ${mobile ? "min-w-0 flex-1" : widePanel ? "shrink-0 border-r" : "w-64 shrink-0 border-r"}`}>
             {mobile && (
               <button onClick={() => setMview(lastMain.current)} className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-left text-sm text-muted hover:text-fg">
                 <ArrowLeft size={16} /> {t("mobile.back")}
@@ -972,6 +1037,7 @@ export default function EditorPage({ id }: { id: string }) {
             {panel === "search" && <SearchPanel texts={texts} rev={rev} onOpen={openFile} onReplaceAll={replaceAll} />}
             {panel === "outline" && <OutlinePanel file={active} text={activeText} cursorLine={editor.current?.cursorLine() ?? 1} memory={outlineMemory.current} onJump={(l) => openFile(active, l)} />}
             {panel === "improve" && <ProblemsPanel diagnostics={diags} missing={missing} onOpen={openFile} run={agentRun} onFix={fixWithAi} onSettings={() => setDlg({ kind: "settings", section: "ai" })} />}
+            {panel === "timeline" && <Suspense fallback={null}><TimelinePanel /></Suspense>}
             {panel === "chat" && (
               <Suspense fallback={null}>
                 <ChatPanel projectId={id} ws={agentWs} services={agentServices} paths={files.filter((f) => typeof contents.current.get(f.path) === "string").map((f) => f.path)}
@@ -979,7 +1045,7 @@ export default function EditorPage({ id }: { id: string }) {
               </Suspense>
             )}
             </div>
-            {!mobile && panel === "chat" && (
+            {!mobile && widePanel && (
               <div role="separator" aria-orientation="vertical" aria-label={t("editor.view.chatPanel")} tabIndex={0} onPointerDown={startChatResize} onKeyDown={resizeChatByKey}
                 className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize hover:bg-accent/30 focus-visible:bg-accent/40" />
             )}

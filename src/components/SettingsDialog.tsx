@@ -3,7 +3,7 @@ import { Brush, Code2, Eye, HardDrive, Info, Keyboard, SlidersHorizontal, Sparkl
 import { useI18n, locales } from "../i18n";
 import { navigate } from "../router";
 import { APP } from "../app-info";
-import { readableOn, resetSettings, updateSettings, useSettings, type CompileMode, type LayoutMode, type Settings, type Theme } from "../storage/settings";
+import { readableOn, resetSettings, updateSettings, useSettings, type LayoutMode, type Settings, type Theme } from "../storage/settings";
 import { PROVIDERS, activeProfile, defaultBaseUrl, newProfile, removeProfile, saveProfile, setActiveProfile, setCustomInstructions, setMaxRounds, setStreamEdits, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
 import { testProfile } from "../ai/providers";
 import { ALL_TOOLS, DEFAULT_HIDDEN_TOOLS, TOOL_GROUPS, hiddenToolSet } from "../editor/toolbarConfig";
@@ -326,7 +326,7 @@ export function SettingsDialog({ onClose, initial = "general" }: { onClose: () =
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => updateSettings({ [k]: v } as Partial<Settings>);
 
   const shortcuts: [string, string][] = [
-    ["Ctrl + S", t("settings.sc.save")], ["Shift + Ctrl + S", t("settings.sc.exportPdf")], ["Ctrl + F", t("settings.sc.find")],
+    ["Shift + Ctrl + S", t("settings.sc.exportPdf")], ["Ctrl + F", t("settings.sc.find")],
     ["Ctrl + G", t("settings.sc.goto")], ["Ctrl + K", t("settings.sc.link")], ["Ctrl + Z", t("editor.edit.undo")], ["Shift + Ctrl + Z", t("editor.edit.redo")],
     ["Ctrl + /", t("settings.sc.comment")], ["Tab", t("settings.sc.indent")], ["F2", t("settings.sc.rename")], ["Delete", t("settings.sc.delete")],
     ["← → ↑ ↓ Space", t("settings.sc.present")], ["Esc", t("settings.sc.exit")],
@@ -338,10 +338,6 @@ export function SettingsDialog({ onClose, initial = "general" }: { onClose: () =
       <Row title={t("settings.layout")} hint={t("settings.layoutHint")}>
         <Segmented<LayoutMode> label={t("settings.layout")} value={s.layoutMode} onChange={(v) => set("layoutMode", v)}
           options={(["auto", "desktop", "mobile"] as const).map((v) => ({ value: v, label: t(`settings.layouts.${v}`) }))} />
-      </Row>
-      <Row title={t("settings.autosave")} hint={t("settings.autosaveHint")}>
-        <Select label={t("settings.autosave")} value={s.autosaveDelay} onChange={(v) => set("autosaveDelay", v)}
-          options={[300, 600, 1000, 2000, 5000].map((v) => ({ value: v, label: `${v} ms` }))} />
       </Row>
       <Row title={t("settings.rerunSetup")} hint={t("settings.rerunSetupHint")}><Button onClick={() => { updateSettings({ setupDone: false }); location.hash = "#/"; onClose(); }}>{t("settings.rerunSetup")}</Button></Row>
       <Row title={t("settings.reset")} hint={t("settings.resetHint")}>
@@ -367,10 +363,6 @@ export function SettingsDialog({ onClose, initial = "general" }: { onClose: () =
     </>,
     ai: <AiSection />,
     preview: <>
-      <Row title={t("settings.compileMode")} hint={t("settings.compileModeHint")}>
-        <Segmented<CompileMode> label={t("settings.compileMode")} value={s.compileMode} onChange={(v) => set("compileMode", v)}
-          options={[{ value: "typing", label: t("settings.compileTyping") }, { value: "save", label: t("settings.compileSave") }]} />
-      </Row>
       <Row title={t("settings.compileDelay")} hint={t("settings.compileDelayHint")}>
         <Range label={t("settings.compileDelay")} value={s.compileDelay} min={50} max={1000} step={50} unit=" ms" onChange={(v) => set("compileDelay", v)} />
       </Row>
@@ -381,6 +373,12 @@ export function SettingsDialog({ onClose, initial = "general" }: { onClose: () =
       <Row title={t("settings.invert")} hint={t("settings.invertHint")}><Toggle label={t("settings.invert")} checked={s.invertPreview} onChange={(v) => set("invertPreview", v)} /></Row>
     </>,
     storage: <>
+      <Row title={t("settings.timelineSnapshots")} hint={t("settings.timelineHint")}>
+        <input type="number" min={5} max={1000} value={s.timelineMaxSnapshots} aria-label={t("settings.timelineSnapshots")} onChange={(e) => set("timelineMaxSnapshots", Math.min(1000, Math.max(5, Math.floor(Number(e.target.value)) || 100)))} className="w-24 rounded-md border border-line bg-bg px-3 py-2 text-sm" />
+      </Row>
+      <Row title={t("settings.timelineMb")} hint={t("settings.timelineMbHint")}>
+        <input type="number" min={10} max={5000} value={s.timelineMaxMb} aria-label={t("settings.timelineMb")} onChange={(e) => set("timelineMaxMb", Math.min(5000, Math.max(10, Math.floor(Number(e.target.value)) || 200)))} className="w-24 rounded-md border border-line bg-bg px-3 py-2 text-sm" />
+      </Row>
       <div className="py-3.5"><StorageStatus /></div>
       <StorageUsage onClose={onClose} />
     </>,

@@ -14,7 +14,8 @@
     "test:upload": "tsx scripts/test-upload.ts",
     "test:insert": "tsx scripts/test-insert.ts",
     "test:ai": "tsx scripts/test-ai.ts",
-    "test:chat": "tsx scripts/test-chat.ts"
+    "test:chat": "tsx scripts/test-chat.ts",
+    "test:timeline": "tsx scripts/test-timeline.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",

@@ -81,3 +81,13 @@ Requests go straight from the browser to the provider; the key stays in this bro
 - **Chat** (rail → Chat, a wider sidebar you can drag): ask about the document or ask for changes. Each message carries a snapshot of the project (files, the open file with cursor and selection, compile errors, `@file` mentions, attachments). The assistant edits the project directly, shows its edits in the editor as it writes them (switchable in Settings → AI), and *Undo all changes* restores the last turn. Conversations are saved per project on this device and deleted with the project.
 - Attachments: text and Word files are read as text; PDFs and pictures go to the model as they are when the model accepts them (Settings → AI), otherwise a PDF is read as text and a picture is refused with a message.
 - Tests: `npm run test:ai`, `npm run test:chat`.
+
+## Autosave and Timeline
+
+There is no Save button and no manual compile: edits are written to disk shortly after you stop typing and the preview always follows them (the typing delay is in Settings → Preview). `Ctrl+S` only reminds you of this.
+
+The **Timeline** (rail → Timeline) records snapshots only where work changes hands or is interrupted, never on a timer:
+your edits just before the AI starts, what the AI did (with its one-line summary) when it stops, when you leave or hide the project, before you go back to an older state, and before you delete a file or folder.
+Snapshots form a tree. *Go back to this point* only moves the "You are here" marker (your unsaved edits are snapshotted first), and editing from there starts a new branch.
+Snapshots are complete and stored by content (identical files are stored once) in IndexedDB; the number of snapshots and the size kept are set in Settings → Storage. Pinned or named snapshots are never deleted. The history is deleted with the project and is not part of exports or backups.
+Code: `src/timeline/`; tests: `npm run test:timeline`.
