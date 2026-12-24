@@ -1,3 +1,4 @@
+import { MAX_NOTE_CHARS, type Memory } from "./agent/memory";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import type { FileData } from "../compiler/protocol";
@@ -71,6 +72,10 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 export interface ToolEnv {
+  /** Enables `remember` and `forget`. */
+  memory?: Memory;
+  /** Enables `show_widget` (the chat can render it). */
+  widgets?: boolean;
   ws: AgentWorkspace;
   services: AgentServices;
   skills: Skill[];
@@ -82,7 +87,7 @@ export interface ToolEnv {
   resize?: (bytes: Uint8Array, mediaType: string) => Promise<{ bytes: Uint8Array; mediaType: string; note: string } | null>;
 }
 
-export function createTools({ ws, services, skills, finish = true, caps = { images: false }, resize }: ToolEnv): ToolSet {
+export function createTools({ ws, services, skills, memory, widgets = false, finish = true, caps = { images: false }, resize }: ToolEnv): ToolSet {
   const history = services.history;
   /** A failing tool must still answer the model, so exceptions become "Error:" texts. */
   const safe = <A, R extends string | ImageResult = string>(fn: (a: A) => Promise<R> | R) => async (a: A): Promise<R | string> => {
@@ -328,6 +333,27 @@ export function createTools({ ws, services, skills, finish = true, caps = { imag
         return `OK: ${existed ? "replaced" : "created"} ${p} (${splitLines(content).length} lines).`;
       }),
     }),
+
+    ...(memory ? {
+      remember: tool({
+        description: "Save one short note for later work. kind: fact (about the document or project: names, terms, decisions), preference (how the user wants things), lesson (a mistake and what works instead). scope: project (default), or global for what holds in every project. Never store secrets.",
+        inputSchema: z.object({ note: z.string().min(3).max(MAX_NOTE_CHARS), kind: z.enum(["fact", "preference", "lesson"]), scope: z.enum(["project", "global"]).optional() }),
+        execute: safe(({ note, kind, scope }) => memory.add(note, kind, scope)),
+      }),
+      forget: tool({
+        description: "Remove a note that is wrong or outdated. `text` must match exactly one note of that scope.",
+        inputSchema: z.object({ text: z.string().min(1), scope: z.enum(["project", "global"]).optional() }),
+        execute: safe(({ text, scope }) => memory.forget(text, scope)),
+      }),
+    } : {}),
+
+    ...(widgets ? {
+      show_widget: tool({
+        description: "Show your own interactive HTML inside the chat: choices, a form, a plan with buttons, a comparison, a preview, a small tool. Body content only; the app's stylesheet is already applied; scripts and internet work. A click on [data-send=\"text\"] sends that text as the user's next message, [data-open=\"path\"] opens a file, and a submitted <form> comes back as <form_data>. See the html-authoring skill.",
+        inputSchema: z.object({ title: z.string().min(1), html: z.string().min(1) }),
+        execute: async ({ html }) => (html.length > MAX_CHUNK_CHARS ? `Error: a widget may have at most ${MAX_CHUNK_CHARS} characters. Make it smaller, or write an .html file.` : "OK: the user sees it. What they click arrives as their next message, so do not wait or repeat its content."),
+      }),
+    } : {}),
 
     fill_section: tool({
       description: "Replace one `@section:<name>` marker line of a skeleton with the content of that section. Set more=true when the section continues in a later call: the marker is then kept after what you wrote.",

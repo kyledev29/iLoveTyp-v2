@@ -21,6 +21,9 @@ export function toolLabel(t: T, s: StepView): string {
     case "edit_file": return t("ai.tool.edit_file", { path: str(a.path) });
     case "write_file": return t("ai.tool.write_file", { path: str(a.path) });
     case "fill_section": return t("ai.tool.fill_section", { section: str(a.section), path: str(a.path) });
+    case "show_widget": return t("ai.tool.show_widget", { title: str(a.title) });
+    case "remember": return t("ai.tool.remember", { note: str(a.note).slice(0, 160) });
+    case "forget": return t("ai.tool.forget", { note: str(a.text).slice(0, 100) });
     case "create_plan": return t("ai.tool.create_plan");
     case "run_plan": return t("ai.tool.run_plan");
     case "revise_plan": return t("ai.tool.revise_plan");

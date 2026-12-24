@@ -16,10 +16,14 @@ Link the built-in stylesheet and write no CSS of your own unless the page really
 `<link rel="stylesheet" href="ilovetyp.css">` (light and dark are handled).
 Plain elements are already styled (headings, `input`, `select`, `textarea`, `button`, `table`). Classes: `card`, `grid` (responsive columns), `row`, `muted`, `badge`, `note`, `error`, `label.inline` for checkboxes and radios, `button.primary`.
 
+# In the chat
+`show_widget` takes the same HTML, body only; the stylesheet is added for you. Keep widgets compact (the chat is narrow) and put the whole choice on the buttons, so the message you get back says what was chosen.
+
 # Forms
-A normal `<form>` with a `<button type="submit">` is enough. No script is needed: on submit the values are checked (`required`, `type="email"`…), collected by `name` and shown to the user, who confirms; then they arrive as your next message in `<form_data>`.
+A normal `<form>` with a `<button type="submit">` is enough. No script is needed: on submit the values are checked (`required`, `type="email"`…), collected by `name`, and arrive at once as your next message in `<form_data>`.
 - Give every field a `name` that says what it is, and the form an `id`.
 - Checkboxes sharing a `name` arrive as a list. Never ask for passwords, keys or files (they are not sent).
+- Buttons without a form: `<button data-send="Run the plan">Run</button>` sends that text as the user's message, `data-open="plan.md"` opens a file. From a script: `window.iloveTyp.send(text)` and `.open(path)`. All of these work only in answer to a click or key press.
 - Custom interactions (a picker, a game, drag and drop): call `window.iloveTyp.submit({ key: value }, "id")`. Values: text, numbers, booleans or lists of them.
 
 ```html

@@ -60,8 +60,7 @@ export interface ChatHandle { abort(): void; resume(): Promise<void>; undo(): Pr
 let handle: ChatHandle | null = null;
 export const setChatHandle = (h: ChatHandle | null) => { handle = h; };
 export const stopChat = () => handle?.abort();
-/** Resumes a paused run, or starts a plan the user has reviewed. */
-export const continueChat = async () => { const s = state.turns.find((t) => t.id === state.live)?.status; if (s === "limit" || s === "review") await handle?.resume(); };
+export const continueChat = async () => { if (state.turns.find((t) => t.id === state.live)?.status === "limit") await handle?.resume(); };
 export const undoLastTurn = async () => { if (!isChatRunning()) await handle?.undo(); };
 
 /** Shows the chat of a project: the saved one, or an empty one. */

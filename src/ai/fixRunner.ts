@@ -9,6 +9,7 @@ import { handoffAfter, handoffBefore } from "../timeline/handoff";
 import { acquire, currentOwner, release } from "./lock";
 import { getRun, patchRun, reduceSteps, replaceRun, setHandle, type RunView } from "./store";
 import { resizeImage } from "./imageResize";
+import { createMemory, type Memory } from "./agent/memory";
 import { createTools } from "./tools";
 import { trackWorkspace, type TrackedWorkspace } from "./tracked";
 import type { AgentEvent, AgentServices, AgentWorkspace, MissingPkg, Problem } from "./types";
@@ -23,7 +24,7 @@ export interface FixRequest {
   language: string;
 }
 
-interface Session { history: ModelMessage[]; tracked: TrackedWorkspace; model: LanguageModel; system: string; tools: ToolSet; controller: AbortController | null }
+interface Session { memory: Memory; history: ModelMessage[]; tracked: TrackedWorkspace; model: LanguageModel; system: string; tools: ToolSet; controller: AbortController | null }
 let session: Session | null = null;
 
 function apply(e: AgentEvent) {
@@ -44,7 +45,7 @@ async function drive2(s: Session, user?: string) {
   s.controller = ctl;
   patchRun({ status: "running", round: 0, error: undefined, summary: "" });
   await handoffBefore(); // the user's edits become a snapshot before the AI changes anything
-  const out = await runAgent({ model: s.model, system: s.system, history: s.history, user, tools: s.tools, signal: ctl.signal, onEvent: apply });
+  const out = await runAgent({ model: s.model, system: s.system + s.memory.block(), history: s.history, user, tools: s.tools, signal: ctl.signal, onEvent: apply });
   await handoffAfter({ summary: out.summary, status: out.status }); // and what the AI did becomes the next one
   if (session !== s) return; // the run was dismissed or the editor closed meanwhile
   s.history = out.messages;
@@ -65,8 +66,9 @@ export async function startFix(req: FixRequest): Promise<void> {
 
   const tracked = trackWorkspace(req.ws);
   const system = systemPrompt({ mode: "debug", entry: req.ws.entry(), language: req.language, messages: req.problems.map((p) => p.message) });
-  const tools = createTools({ ws: tracked.ws, services: req.services, skills: SKILLS, caps: { images: !!profile.acceptsImages }, resize: resizeImage });
-  const mine: Session = { history: [], tracked, model, system, tools, controller: null };
+  const memory = createMemory(req.ws);
+  const tools = createTools({ ws: tracked.ws, services: req.services, skills: SKILLS, memory, caps: { images: !!profile.acceptsImages }, resize: resizeImage });
+  const mine: Session = { memory, history: [], tracked, model, system, tools, controller: null };
   session = mine;
   setHandle({
     abort: () => mine.controller?.abort(),

@@ -1,3 +1,5 @@
+import { SandboxFrame } from "../../editor/SandboxFrame";
+import { useIsDark } from "../../storage/settings";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowUp, CheckCircle2, Loader2, Paperclip, Plus, Sparkles, Square, Undo2, X } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -26,6 +28,8 @@ interface Props {
   language: string;
   onOpenFile: (path: string) => void;
   onSettings: () => void;
+  /** A button or form of a widget speaks in the chat. */
+  onSend: (message: string) => boolean;
 }
 
 export function ChatPanel(props: Props) {
@@ -50,7 +54,7 @@ export function ChatPanel(props: Props) {
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
         {chat.turns.length === 0
           ? <EmptyState onPick={(text) => setChat({ draft: text })} />
-          : chat.turns.map((turn, i) => <TurnView key={turn.id} turn={turn} last={i === chat.turns.length - 1} live={chat.live === turn.id} onOpenFile={props.onOpenFile} onSettings={props.onSettings} />)}
+          : chat.turns.map((turn, i) => <TurnView key={turn.id} turn={turn} last={i === chat.turns.length - 1} live={chat.live === turn.id} onOpenFile={props.onOpenFile} onSettings={props.onSettings} onSend={props.onSend} />)}
       </div>
       <Composer {...props} running={running} debugBusy={owner === "debug"} />
     </div>
@@ -73,11 +77,12 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   );
 }
 
-function TurnView({ turn, last, live, onOpenFile, onSettings }: { turn: Turn; last: boolean; live: boolean; onOpenFile: (p: string) => void; onSettings: () => void }) {
+function TurnView({ turn, last, live, onOpenFile, onSettings, onSend }: { turn: Turn; last: boolean; live: boolean; onOpenFile: (p: string) => void; onSettings: () => void; onSend: (message: string) => boolean }) {
+  const dark = useIsDark();
   const { t } = useI18n();
   const running = turn.status === "running";
-  // Put what needs the user's attention in front of them: a plan to review, or a form that was just made.
-  const show = live && last ? (turn.status === "review" ? turn.plan : turn.status === "done" ? turn.changes.find((c) => c.created && /\.html?$/i.test(c.path))?.path : undefined) : undefined;
+  // Put a page that was just made in front of the user.
+  const show = live && last && turn.status === "done" ? turn.changes.find((c) => c.created && /\.html?$/i.test(c.path))?.path : undefined;
   useEffect(() => { if (show) onOpenFile(show); }, [show]); // eslint-disable-line react-hooks/exhaustive-deps
   const err = turn.error;
   return (
@@ -93,6 +98,8 @@ function TurnView({ turn, last, live, onOpenFile, onSettings }: { turn: Turn; la
 
       {turn.steps.map((s) => {
         if (s.kind === "text") return <Md key={s.id} text={s.text ?? ""} />;
+        const widget = s.name === "show_widget" && s.done && !s.failed ? (s.input as { title?: string; html?: string } | undefined) : undefined;
+        if (widget?.html) return <SandboxFrame key={s.id} source={widget.html} title={widget.title ?? "widget"} dark={dark} autoHeight onSend={onSend} onOpen={onOpenFile} />;
         const path = stepPath(s);
         const body = <><span className="shrink-0">{!s.done ? "…" : s.failed ? "✗" : "✓"}</span><span className="min-w-0 break-words">{toolLabel(t, s)}</span></>;
         const cls = `flex gap-1.5 text-xs ${s.failed ? "text-danger" : "text-muted"}`;
@@ -111,15 +118,6 @@ function TurnView({ turn, last, live, onOpenFile, onSettings }: { turn: Turn; la
         <div className="rounded-md border border-line bg-sunken/60 p-2.5">
           <p className="flex items-start gap-1.5 text-xs"><AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-500" />{t("ai.limit")}</p>
           {live && last ? <div className="mt-2"><Button variant="primary" onClick={() => void continueChat()}>{t("ai.continue")}</Button></div> : <p className="mt-1 text-xs text-muted">{t("ai.chat.limitNote")}</p>}
-        </div>
-      )}
-      {turn.status === "review" && turn.plan && (
-        <div className="rounded-md border border-line bg-sunken/60 p-2.5">
-          <p className="text-xs">{t("ai.planReady", { path: turn.plan })}</p>
-          <div className="mt-2 flex gap-2">
-            {live && last && <Button variant="primary" onClick={() => void continueChat()}>{t("ai.runPlan")}</Button>}
-            <Button variant="ghost" onClick={() => onOpenFile(turn.plan!)}>{t("ai.openPlan")}</Button>
-          </div>
         </div>
       )}
       {turn.status === "aborted" && <p className="text-xs text-muted">{t("ai.stopped")}</p>}

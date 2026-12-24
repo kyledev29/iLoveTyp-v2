@@ -15,6 +15,8 @@ export interface AgentRunInput {
   maxRounds?: number;
   /** A successful call of one of these ends the run (`finish_task` always does). */
   stopTools?: readonly string[];
+  /** Asked after every step: true ends the run. */
+  stopIf?: () => boolean;
   signal: AbortSignal;
   onEvent: (e: AgentEvent) => void;
   /** Tools whose arguments are reported while they are still being written (`tool-input` events). */
@@ -55,7 +57,7 @@ const isAbort = (e: unknown, signal: AbortSignal) => signal.aborted || (e as { n
  * or stops making progress (then the caller may ask the user whether to continue).
  */
 export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
-  const { model, system, history, user, tools, maxRounds = SAFETY_CEILING, stopTools = [], signal, onEvent, streamTools = [], throttleMs = 90 } = input;
+  const { model, system, history, user, tools, maxRounds = SAFETY_CEILING, stopTools = [], stopIf, signal, onEvent, streamTools = [], throttleMs = 90 } = input;
   const raw = new Map<string, { name: string; text: string; last: number }>();
   const messages: ModelMessage[] = [...history, ...(user !== undefined ? [{ role: "user", content: user } as ModelMessage] : [])];
   const generated: ModelMessage[] = [];
@@ -69,6 +71,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
     onError: () => {}, // reported through the stream below; the SDK would only log it a second time
     stopWhen: [isStepCount(maxRounds), hasToolCall("finish_task"), () => guard.stalled(), ({ steps }) => {
       stopped = !!steps.at(-1)?.toolResults.some((r) => stopTools.includes(r.toolName) && !isFailure(String(r.output)));
+      stopped ||= !!stopIf?.();
       return stopped;
     }],
     // Only whole steps are kept: a half-finished step (tool call without result) would make the history invalid.

@@ -96,7 +96,7 @@ export const en = {
       init: "Initial version", session: "Changes from an earlier session", user: "Your edits", ai: "AI changes", leave: "Your edits",
       restore: "Your edits, before going back", delete: "Before deleting {path}",
     },
-    ended: { aborted: "stopped", review: "plan waiting for review", limit: "paused before finishing", error: "ended with an error", gave_up: "unfinished" },
+    ended: { aborted: "stopped", limit: "paused before finishing", error: "ended with an error", gave_up: "unfinished" },
     files: "{count} files", file: "1 file", added: "added", modified: "changed", deleted: "deleted", more: "… and {count} more",
     restore: "Go back to this point", pin: "Keep", unpin: "Stop keeping", rename: "Name…", save: "Save", cancel: "Cancel", namePlaceholder: "Name this snapshot",
     restored: "You went back. Editing from here starts a new branch.", failed: "Could not go back: {message}", waitAi: "Wait for the AI to finish.",
@@ -123,7 +123,6 @@ export const en = {
     fixOne: "Fix with AI", fixAll: "Fix all with AI",
     running: "Fixing… step {round}", done: "Done", gaveUp: "Could not fully fix this", stopped: "Stopped",
     limit: "Paused: the assistant was not making progress. Continue?",
-    planReady: "The plan is ready. Read or edit {path}, then run it.", runPlan: "Run plan", openPlan: "Open plan",
     stop: "Stop", continue: "Continue", dismiss: "Dismiss", undo: "Undo all changes", reverted: "The changes were undone.", steps: "{count} steps", openSettings: "Open AI settings",
     errors: {
       "not-configured": "Add an AI model and key in Settings → AI first.",
@@ -136,7 +135,7 @@ export const en = {
     },
     tool: {
       list_files: "List files", read_file: "Read {path}", edit_file: "Edit {path}", write_file: "Write {path}", search: "Search “{query}”", compile: "Compile",
-      search_packages: "Search packages “{query}”", read_package_readme: "Read the README of {name}", list_package_files: "List files of {name}", read_package_file: "Read {path} of {name}", read_skill: "Read skill {name}", finish_task: "Finish", fill_section: "Write section “{section}” of {path}", create_plan: "Make a plan", run_plan: "Start the plan", revise_plan: "Revise the plan", complete_step: "Step finished: {report}",
+      search_packages: "Search packages “{query}”", read_package_readme: "Read the README of {name}", list_package_files: "List files of {name}", read_package_file: "Read {path} of {name}", read_skill: "Read skill {name}", finish_task: "Finish", fill_section: "Write section “{section}” of {path}", create_plan: "Make a plan", show_widget: "Show: {title}", remember: "Remember: {note}", forget: "Forget: {note}", run_plan: "Start the plan", revise_plan: "Revise the plan", complete_step: "Step finished: {report}",
       list_fonts: "List fonts", create_dir: "Create folder {path}", delete_path: "Delete {path}", move_path: "Move {from} → {to}", copy_path: "Copy {from} → {to}", view_file: "View {path}", diff_files: "Compare {a} and {b}",
     },
   },
@@ -147,6 +146,7 @@ export const en = {
       intro: "Bring your own key. Requests go straight from this browser to the provider you choose. The key is stored on this device only, without encryption, and the text of your project is sent to the provider when you use AI.",
       models: "Models", add: "Add a model", none: "No model yet. Add one to use AI.", use: "Use this model", inUse: "In use",
       name: "Name", provider: "Provider", apiKey: "API key", apiKeyOptional: "API key (optional for local servers)", model: "Model", baseUrl: "Base URL", baseUrlHint: "Filled in for the provider. Change it to use a proxy or your own server.", baseUrlReset: "Use default", test: "Test connection", testing: "Testing…", testOk: "Connected.", remove: "Remove",
+      memory: "Memory for all projects", memoryHint: "Lessons and preferences the AI keeps for every project, one per line starting with “- ”. Notes about one project are in its memory.md.",
       stream: "Show edits as they are written", streamHint: "The assistant's changes appear in the editor line by line while it writes. When off, each change lands as one block.",
       custom: "Your instructions", customHint: "Rules the assistant follows in every project: tone, the language of your documents, packages you prefer.",
       acceptsImages: "This model accepts pictures", acceptsPdf: "This model accepts PDF files", acceptsHint: "When a switch is off, a PDF is read as text and a picture is refused.",
@@ -448,7 +448,7 @@ export const en = {
       binary: "This is a binary file, so it cannot be edited as text.", exportFailed: "Export failed: {message}", pasteFailed: "Could not add the pasted file: {message}", dropHint: "Drop to add at the end of {name}", uploadedFiles: "Uploaded {count} file(s).", uploadedFolder: "Uploaded {count} file(s) into {name}.", uploadTooMany: "That is too much to upload at once (limit: {files} files or {mb} MB).", dropHintAssets: "Drop to save in {dir}", droppedToAssets: "Saved {count} file(s) in {dir}.", linkMissing: "No file named \"{target}\" in this project.",
     },
     svg: { label: "{name} · live preview", invalid: "Invalid SVG: {message}", empty: "Nothing to preview yet." },
-    html: { label: "{name} · page preview", confirm: "Send these answers to the AI?", send: "Send to AI", cancel: "Don’t send", busy: "The AI is busy. Try again when it has finished." },
+    html: { label: "{name} · page preview", busy: "The AI is busy. Try again when it has finished." },
     md: { label: "{name} · Markdown preview", empty: "Nothing to preview yet. Start typing on the left." },
     pdf: {
       page: "Page number", of: "of {count}", fit: "Fit to width", loading: "Opening PDF…",

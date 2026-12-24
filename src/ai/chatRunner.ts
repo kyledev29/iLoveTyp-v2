@@ -12,6 +12,7 @@ import type { Skill } from "./skills/registry";
 import type { SystemPromptInput } from "./prompts/build";
 import { previewFor } from "./streaming";
 import { resizeImage } from "./imageResize";
+import { createMemory, type Memory } from "./agent/memory";
 import { createTools } from "./tools";
 import { trackWorkspace, type TrackedWorkspace } from "./tracked";
 import type { Prepared } from "./attachments";
@@ -46,7 +47,7 @@ export interface SendRequest {
   maxRounds?: number;
 }
 
-interface Live { request: string | UserContent; ws: AgentWorkspace; maxRounds?: number; turnId: string; projectId: string; model: LanguageModel; system: string; tools: ReturnType<typeof createTools>; tracked: TrackedWorkspace; controller: AbortController | null }
+interface Live { memory: Memory; request: string | UserContent; ws: AgentWorkspace; maxRounds?: number; turnId: string; projectId: string; model: LanguageModel; system: string; tools: ReturnType<typeof createTools>; tracked: TrackedWorkspace; controller: AbortController | null }
 let live: Live | null = null;
 
 /**
@@ -112,7 +113,7 @@ async function drive(turnId: string, user?: string | UserContent, throttleMs?: n
   const l = live;
   if (!l || l.turnId !== turnId || !acquire("chat")) return;
   const settings = getAiSettings(), before = getChat().turns.find((t) => t.id === turnId);
-  // A reviewed or paused plan goes straight to the orchestrator; anything else paused continues its conversation.
+  // A paused plan goes straight to the orchestrator; anything else paused continues its conversation.
   const execute = user === undefined && !!before?.plan;
   const ctl = new AbortController();
   l.controller = ctl;
@@ -130,7 +131,7 @@ async function drive(turnId: string, user?: string | UserContent, throttleMs?: n
   try {
     const history = compactHistory(getChat().history as ModelMessage[], { maxChars: HISTORY_BUDGET_CHARS });
     const out = await orchestrate({
-      model: l.model, system: l.system, history, user, request: l.request, tools: l.tools, ws, execute, maxRounds: l.maxRounds, signal: ctl.signal, onEvent,
+      model: l.model, system: l.system, history, user, request: l.request, tools: l.tools, memory: l.memory, ws, execute, maxRounds: l.maxRounds, signal: ctl.signal, onEvent,
       streamTools: settings.streamEdits && ws.stream ? ["write_file", "edit_file", "fill_section"] : [], throttleMs,
     });
     await streamer.stop();
@@ -164,6 +165,8 @@ export async function sendMessage(req: SendRequest): Promise<void> {
 
   const res: Resources = req.resources ?? (await import("./resources"));
   const tracked = trackWorkspace(req.ws);
+  // Written past the change tracking: "Undo all changes" must not make the agent forget.
+  const memory = createMemory(req.ws);
   const mentions = req.mentions.flatMap((path) => { const text = req.ws.readText(path); return text === null ? [] : [{ path, text }]; });
   const context = buildChatMessage({
     ws: tracked.ws, problems: req.problems, missing: req.missing, mentions, text: req.text,
@@ -173,9 +176,9 @@ export async function sendMessage(req: SendRequest): Promise<void> {
   const user: string | UserContent = natives.length ? [{ type: "text", text: context }, ...natives] : context;
 
   live = {
-    turnId: turn.id, projectId: req.projectId, model, tracked, request: user, ws: req.ws, maxRounds: req.maxRounds, controller: null,
+    turnId: turn.id, projectId: req.projectId, model, tracked, request: user, memory, ws: req.ws, maxRounds: req.maxRounds, controller: null,
     system: res.systemPrompt({ mode: "chat", entry: req.ws.entry(), language: req.language, messages: req.problems.map((p) => p.message), custom: settings.customInstructions }),
-    tools: createTools({ ws: tracked.ws, services: req.services, skills: res.SKILLS, finish: false, caps: { images: !!profile?.acceptsImages }, resize: resizeImage }),
+    tools: createTools({ ws: tracked.ws, services: req.services, skills: res.SKILLS, memory, widgets: true, finish: false, caps: { images: !!profile?.acceptsImages }, resize: resizeImage }),
   };
   setChat({ live: turn.id });
   setChatHandle({

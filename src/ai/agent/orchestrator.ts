@@ -9,15 +9,14 @@ import { tool, type LanguageModel, type ModelMessage, type ToolSet, type UserCon
 import { z } from "zod";
 import { runAgent, type AgentRunOutput } from "../engine";
 import type { AgentEvent, AgentWorkspace } from "../types";
+import type { Memory } from "./memory";
 import { markStep, nextStep, parsePlan, planPath, renderPlan, replaceOpenSteps, type NewStep, type PlanStep } from "./plan";
 
 const MAX_REPLANS = 3, MAX_STEPS = 40, TOTAL_ROUNDS = 300;
 /** Tools a research step may use: it looks, it does not touch. */
-const READ_ONLY = ["list_files", "read_file", "search", "diff_files", "view_file", "list_fonts", "compile", "search_packages", "read_package_readme", "list_package_files", "read_package_file", "read_skill"];
-const PLAN_TOOLS = ["create_plan", "run_plan"];
+const READ_ONLY = ["list_files", "read_file", "search", "diff_files", "view_file", "list_fonts", "compile", "search_packages", "read_package_readme", "list_package_files", "read_package_file", "read_skill", "remember", "forget"];
 
-export type OrchestratorStatus = AgentRunOutput["status"] | "review";
-export interface OrchestratorOutput extends Omit<AgentRunOutput, "status"> { status: OrchestratorStatus; /** The plan file, when the turn used one. */ plan?: string }
+export interface OrchestratorOutput extends AgentRunOutput { /** The plan file, when the turn used one. */ plan?: string }
 
 export interface OrchestratorInput {
   model: LanguageModel;
@@ -28,6 +27,8 @@ export interface OrchestratorInput {
   /** The request of this turn: every step of a plan is given it again. */
   request: string | UserContent;
   tools: ToolSet;
+  /** Its notes join the system prompt of every segment; failures are noted in it. */
+  memory?: Memory;
   ws: AgentWorkspace;
   signal: AbortSignal;
   onEvent: (e: AgentEvent) => void;
@@ -53,17 +54,22 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
   const readPlan = () => ws.readText(path) ?? "";
 
   /** One model loop. Retries once when the answer was cut off or the connection dropped in the middle of it. */
-  async function segment(history: ModelMessage[], user: string | UserContent | undefined, tools: ToolSet, stopTools: string[]): Promise<AgentRunOutput> {
-    let h = history, u = user;
+  async function segment(history: ModelMessage[], user: string | UserContent | undefined, tools: ToolSet, stopTools: string[], stopIf?: () => boolean): Promise<AgentRunOutput> {
+    let h = history, u = user, lastFailure = "";
     for (let attempt = 0; ; attempt++) {
       const offset = rounds;
       const out = await runAgent({
-        model: input.model, system: input.system, history: h, user: u, tools, signal, stopTools,
+        model: input.model, system: input.system + (input.memory?.block() ?? ""), history: h, user: u, tools, signal, stopTools, stopIf,
         maxRounds: input.maxRounds, streamTools: input.streamTools, throttleMs: input.throttleMs,
-        onEvent: (e) => onEvent(e.type === "round" ? { type: "round", round: offset + e.round } : e),
+        onEvent: (e) => {
+          if (e.type === "tool-result" && e.failed) lastFailure = `${e.name}: ${e.output.slice(0, 200)}`;
+          onEvent(e.type === "round" ? { type: "round", round: offset + e.round } : e);
+        },
       });
       rounds += out.rounds; usage.input += out.usage.input; usage.output += out.usage.output;
       const broken = out.cut || (out.status === "error" && (out.error?.code === "unknown" || out.error?.code === "network") && out.rounds > 0);
+      // Noted by the code, not left to the model: the continued run must not walk into the same wall.
+      if (out.status === "limit" && lastFailure) await input.memory?.add(`A run was paused while repeating itself. Last error, try another way: ${lastFailure}`, "lesson");
       if (!broken || attempt > 0 || signal.aborted) return out;
       h = out.messages;
       u = "Your previous answer was cut off before it was finished (too long for one call). Continue from the files as they are now. Write much smaller pieces: one section per tool call.";
@@ -93,33 +99,34 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
         inputSchema: z.object({
           goal: z.string().min(1),
           steps: z.array(stepSchema).min(2).max(20),
-          review: z.boolean().describe("true: stop so the user can read and edit the plan first (large writing tasks, unclear structure). false: start right away."),
+          review: z.boolean().describe("true: nothing runs yet; you then present the plan your own way and let the user decide. false: start right away."),
         }),
         execute: async ({ goal, steps, review }) => {
           await ws.writeText(path, renderPlan(goal, steps));
           decided = review ? "review" : "run";
-          return `OK: plan saved to ${path}.`;
+          return review ? `OK: plan saved to ${path}. Now present it and ask for what you need, in the way that fits best (show_widget with data-send and data-open buttons, a form, or a short question). Then end your answer.` : `OK: plan saved to ${path}.`;
         },
       }),
       run_plan: tool({
         description: `Carry out the open steps of the existing plan in ${path}: when the user approves it, asks to continue, or after you changed it on their request.`,
         inputSchema: z.object({}),
         execute: async () => {
+          if (decided === "review") return "Error: the user has not seen the plan yet. Present it and end your answer.";
           if (!nextStep(parsePlan(readPlan()))) return `Error: ${path} has no open step.`;
           decided = "run";
           return "OK: starting.";
         },
       }),
     };
-    const out = await segment(input.history, input.user, tools, PLAN_TOOLS);
+    const out = await segment(input.history, input.user, tools, [], () => decided === "run");
     const done = decided as "review" | "run" | null; // set inside the tools
     if (!done || out.status !== "done") return { ...out, rounds, usage };
-    if (done === "review") return { ...out, status: "review", summary: parsePlan(readPlan()).goal, rounds, usage, plan: path };
+    if (done === "review") return { ...out, rounds, usage, plan: path };
   }
 
   /* ---------- execute ---------- */
   const reports: string[] = [];
-  const finishWith = (status: OrchestratorStatus, error?: AgentRunOutput["error"]): OrchestratorOutput => {
+  const finishWith = (status: AgentRunOutput["status"], error?: AgentRunOutput["error"]): OrchestratorOutput => {
     const text = reports.join("\n");
     // The next turns see the request and what came of it, not every tool call of every step.
     const messages: ModelMessage[] = [
@@ -165,6 +172,7 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
     reports.push(`- ${report}`);
     await ws.writeText(path, markStep(readPlan(), step, state, report));
     if (state === "failed") {
+      await input.memory?.add(`Step "${step.title}" failed: ${report}`, "lesson");
       step = { ...step, report };
       const before = replans;
       if (replans < MAX_REPLANS) await segment([], `${stepMessage(input.request, path, readPlan(), step)}\n\nThis step FAILED: ${report}\nDo not do the work now. Call revise_plan with the steps that reach the goal another way. If there is no way, answer why.`, { revise_plan: reviseTool }, ["revise_plan"]);

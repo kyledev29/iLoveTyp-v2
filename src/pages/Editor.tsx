@@ -32,7 +32,6 @@ import { classifyLink, linkHref } from "../preview/links";
 import { CodeEditor, type CodeEditorHandle } from "../editor/CodeEditor";
 import { SvgPreview } from "../editor/SvgPreview";
 import { HtmlPreview } from "../editor/HtmlPreview";
-import { formMessage, type FormSubmission } from "../preview/html/sandbox";
 import type { MarkdownPreviewHandle } from "../editor/MarkdownPreview";
 import { cycleHeading, gotoLine, headingLevelAt, insertAtCursor, insertBlock, setHeading, toggleFormat, toggleLinePrefix, wrapSelection } from "../editor/commands";
 import { HeadingControl } from "../editor/HeadingControl";
@@ -639,13 +638,13 @@ export default function EditorPage({ id }: { id: string }) {
   const layoutItems: Menu["items"] = (["auto", "desktop", "mobile"] as LayoutMode[]).map((v) => ({ label: t(`settings.layouts.${v}`), checked: settings.layoutMode === v, onClick: () => updateSettings({ layoutMode: v }) }));
 
   /* ---------- AI agent ---------- */
-  /** A form of an HTML preview, confirmed by the user: it becomes the next chat message. */
-  const submitForm = (path: string, s: FormSubmission): boolean => {
+  /** A button or form of an HTML preview or of a chat widget: it becomes the next chat message. */
+  const sendFromPage = (text: string): boolean => {
     const chat = getChat();
     if (chat.projectId !== id || !chat.loaded || isChatRunning(chat) || agentRun?.status === "running") return false;
     setPanel("chat");
     if (mobile) setMview("sidebar");
-    void sendChat({ projectId: id, ws: agentWs, services: agentServices, text: formMessage(path, s), files: [], mentions: [], problems: toProblems(diags), missing: toMissing(missing), language: languageName(locale) });
+    void sendChat({ projectId: id, ws: agentWs, services: agentServices, text, files: [], mentions: [], problems: toProblems(diags), missing: toMissing(missing), language: languageName(locale) });
     return true;
   };
   /** Applies the agent's text to a file. In the open file it is a normal edit (undo works, the cursor stays); elsewhere the file is written. */
@@ -1088,7 +1087,7 @@ export default function EditorPage({ id }: { id: string }) {
             {panel === "chat" && (
               <Suspense fallback={null}>
                 <ChatPanel projectId={id} ws={agentWs} services={agentServices} paths={files.filter((f) => typeof contents.current.get(f.path) === "string").map((f) => f.path)}
-                  problems={toProblems(diags)} missing={toMissing(missing)} language={languageName(locale)} onOpenFile={(p) => openFile(p)} onSettings={() => setDlg({ kind: "settings", section: "ai" })} />
+                  problems={toProblems(diags)} missing={toMissing(missing)} language={languageName(locale)} onOpenFile={(p) => openFile(p)} onSend={sendFromPage} onSettings={() => setDlg({ kind: "settings", section: "ai" })} />
               </Suspense>
             )}
             </div>
@@ -1190,7 +1189,7 @@ export default function EditorPage({ id }: { id: string }) {
               {isSvg && <div className={`absolute inset-x-0 bottom-0 z-10 bg-sunken ${mobile ? "top-0" : "top-8"}`}><SvgPreview source={activeText} zoom={zoom} /></div>}
               {isHtml && (
                 <div className={`absolute inset-x-0 bottom-0 z-10 bg-surface ${mobile ? "top-0" : "top-8"}`}>
-                  <HtmlPreview source={activeText} path={active} dark={dark} zoom={zoom} onSubmit={submitForm} />
+                  <HtmlPreview source={activeText} path={active} dark={dark} zoom={zoom} onSend={sendFromPage} onOpen={(p) => openFile(p)} />
                 </div>
               )}
               {isMd && (

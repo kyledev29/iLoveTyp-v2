@@ -5,6 +5,7 @@ import { navigate } from "../router";
 import { APP } from "../app-info";
 import { readableOn, resetSettings, updateSettings, useSettings, type LayoutMode, type Settings, type Theme } from "../storage/settings";
 import { PROVIDERS, activeProfile, defaultBaseUrl, newProfile, removeProfile, saveProfile, setActiveProfile, setCustomInstructions, setStreamEdits, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
+import { readGlobalMemory, writeGlobalMemory } from "../ai/agent/memory";
 import { testProfile } from "../ai/providers";
 import { ALL_TOOLS, DEFAULT_HIDDEN_TOOLS, TOOL_GROUPS, hiddenToolSet } from "../editor/toolbarConfig";
 import { listPackages, removePackage, type PkgRecord } from "../packages/store";
@@ -115,6 +116,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 /** AI models (bring your own key) and how many rounds one run may use. */
 function AiSection() {
+  const [memory, setMemory] = useState(readGlobalMemory);
   const { t } = useI18n();
   const ai = useAiSettings();
   const [editing, setEditing] = useState<string | null>(ai.activeId);
@@ -182,6 +184,11 @@ function AiSection() {
         )}
       </div>
       <Row title={t("settings.ai.stream")} hint={t("settings.ai.streamHint")}><Toggle label={t("settings.ai.stream")} checked={ai.streamEdits} onChange={setStreamEdits} /></Row>
+      <div className="border-b border-line py-3.5">
+        <Field label={t("settings.ai.memory")} hint={t("settings.ai.memoryHint")}>
+          <textarea value={memory} rows={5} onChange={(e) => { setMemory(e.target.value); writeGlobalMemory(e.target.value); }} className={input} />
+        </Field>
+      </div>
       <div className="border-b border-line py-3.5">
         <Field label={t("settings.ai.custom")} hint={t("settings.ai.customHint")}>
           <textarea value={ai.customInstructions} maxLength={4000} rows={4} onChange={(e) => setCustomInstructions(e.target.value)} className={`${input} resize-y`} />
