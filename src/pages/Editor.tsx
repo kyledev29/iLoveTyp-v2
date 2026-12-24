@@ -19,6 +19,7 @@ import type { FixScope } from "../ai/context";
 import type { AgentServices, AgentWorkspace, CompileReport } from "../ai/types";
 import { getCatalog, loadCatalog, searchEntries } from "../packages/catalog";
 import { loadDoc } from "../packages/docs";
+import { filesOf, getTree, loadPackageFile, loadTree } from "../packages/tree";
 import { APP } from "../app-info";
 import { updateSettings, useIsDark, useIsMobile, useSettings, type LayoutMode } from "../storage/settings";
 import { getProject, touchProject, type Project } from "../storage/db";
@@ -749,6 +750,19 @@ export default function EditorPage({ id }: { id: string }) {
       await loadCatalog();
       const v = version ?? getCatalog().byName.get(name)?.version;
       return v ? (await loadDoc({ name, version: v }, "readme")).text : null;
+    },
+    packageFiles: async (name, version) => {
+      await loadCatalog();
+      const v = version ?? getCatalog().byName.get(name)?.version;
+      if (!v) return null;
+      await loadTree();
+      const files = filesOf(getTree().tree, name, v);
+      return files.length ? files : null;
+    },
+    packageFile: async (name, version, path) => {
+      await loadCatalog();
+      const v = version ?? getCatalog().byName.get(name)?.version;
+      return v ? loadPackageFile(name, v, path) : null;
     },
   }), []);
   const fixWithAi = (scope: FixScope) => { void startFix({ ws: agentWs, services: agentServices, problems: toProblems(diags), missing: toMissing(missing), scope, language: languageName(locale) }); };

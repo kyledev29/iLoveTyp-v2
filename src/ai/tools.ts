@@ -419,6 +419,41 @@ export function createTools({ ws, services, skills, finish = true, caps = { imag
       }),
     }),
 
+    list_package_files: tool({
+      description: "List the files of one package version (its whole source: code, templates, examples, assets). Call it before read_package_file to get the exact paths.",
+      inputSchema: z.object({ name: z.string().describe("Package name without namespace, e.g. cetz"), version: z.string().optional() }),
+      execute: safe(async ({ name, version }) => {
+        const clean = name.replace(/^@?preview\//, "");
+        const files = await services.packageFiles(clean, version);
+        if (files === null) return `Error: no file list for "${clean}"${version ? `:${version}` : ""} (unknown package or version, or offline).`;
+        const sorted = [...files].sort((a, b) => a.localeCompare(b));
+        return sorted.slice(0, MAX_LISTED).join("\n") + (sorted.length > MAX_LISTED ? `\n… and ${sorted.length - MAX_LISTED} more` : "");
+      }),
+    }),
+
+    read_package_file: tool({
+      description: "Read one file of a package version (source code, examples, typst.toml, …) to learn its exact API. Text files only; get exact paths from list_package_files.",
+      inputSchema: z.object({
+        name: z.string().describe("Package name without namespace, e.g. cetz"),
+        version: z.string().optional().describe("Leave out for the latest version"),
+        path: z.string().describe("Path inside the package, e.g. src/lib.typ"),
+      }),
+      execute: safe(async ({ name, version, path }) => {
+        const clean = name.replace(/^@?preview\//, "");
+        const p = path.trim().replace(/^\.?\/+/, "");
+        if (!p || p.endsWith("/") || p.split("/").some((s) => s === ".." || s === "")) return `Error: "${path}" is not a file path inside the package.`;
+        const text = await services.packageFile(clean, version, p);
+        if (text === null) return `Error: there is no "${p}" in ${clean}${version ? `:${version}` : ""}. Call list_package_files for the exact paths.`;
+        const lines = splitLines(text);
+        const body = lines.slice(0, MAX_READ_LINES).map((l, i) => `${i + 1}\t${l}`).join("\n");
+        const cut = [
+          lines.length > MAX_READ_LINES ? `\n… (${lines.length - MAX_READ_LINES} more lines)` : "",
+          text.length > MAX_READ_CHARS ? `\n…(cut)` : "",
+        ].join("");
+        return body.slice(0, MAX_READ_CHARS) + cut;
+      }),
+    }),
+
     read_skill: tool({
       description: "Read a skill (expert reference). Give `file` to read one of its reference files.",
       inputSchema: z.object({ name: z.string(), file: z.string().optional() }),

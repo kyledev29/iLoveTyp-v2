@@ -24,6 +24,8 @@ export function toolLabel(t: T, s: StepView): string {
     case "compile": return t("ai.tool.compile");
     case "search_packages": return t("ai.tool.search_packages", { query: str(a.query) });
     case "read_package_readme": return t("ai.tool.read_package_readme", { name: str(a.name) });
+    case "list_package_files": return t("ai.tool.list_package_files", { name: str(a.name) });
+    case "read_package_file": return t("ai.tool.read_package_file", { name: str(a.name), path: str(a.path) });
     case "read_skill": return t("ai.tool.read_skill", { name: str(a.name) });
     case "finish_task": return t("ai.tool.finish_task");
     case "list_fonts": return t("ai.tool.list_fonts");

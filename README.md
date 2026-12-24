@@ -97,6 +97,8 @@ Code: `src/timeline/`; tests: `npm run test:timeline`.
 The assistant works in the project (`/workspace`; plain relative paths mean the same) and can create, edit, move, copy and delete files and folders, text or binary (`write_file`, `edit_file`, `create_dir`, `move_path`, `copy_path`, `delete_path`). Everything it changes is listed with the turn and can be undone; the timeline also has a snapshot from just before it started.
 It can look at pictures (`view_file`, only for a model marked as able to see pictures in Settings → AI; big pictures are scaled down first), read PDF and Word files as text, and list the installed fonts (`list_fonts`).
 
+For packages it can search the index (`search_packages`), read a package's README (`read_package_readme`) and read its source: `list_package_files` lists every file of a package version (rebuilt from the `typst-packages-tree.json` index), and `read_package_file` reads one of those files from the registry source, so it can look up a package's exact API instead of guessing. The package detail page has a **Files** tab that shows the same tree in the browser.
+
 The history is a second, read-only part of its file system that you never see in the file tree:
 
 ```

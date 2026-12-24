@@ -135,7 +135,7 @@ export const en = {
     },
     tool: {
       list_files: "List files", read_file: "Read {path}", edit_file: "Edit {path}", write_file: "Write {path}", search: "Search “{query}”", compile: "Compile",
-      search_packages: "Search packages “{query}”", read_package_readme: "Read the README of {name}", read_skill: "Read skill {name}", finish_task: "Finish",
+      search_packages: "Search packages “{query}”", read_package_readme: "Read the README of {name}", list_package_files: "List files of {name}", read_package_file: "Read {path} of {name}", read_skill: "Read skill {name}", finish_task: "Finish",
       list_fonts: "List fonts", create_dir: "Create folder {path}", delete_path: "Delete {path}", move_path: "Move {from} → {to}", copy_path: "Copy {from} → {to}", view_file: "View {path}", diff_files: "Compare {a} and {b}",
     },
   },
@@ -307,11 +307,21 @@ export const en = {
       updateNote: "Version {installed} is installed. {latest} is available.",
     },
     doc: {
-      readme: "Readme", license: "License",
+      readme: "Readme", license: "License", files: "Files",
       offline: "The {what} is not saved on this device and you are offline.",
       missing: "This package does not include a {what}.",
       failed: "The {what} could not be loaded.",
       openGithub: "Open in the registry", fromDevice: "Read from the copy saved on this device.",
+    },
+    files: {
+      count: "{count} files",
+      pick: "Pick a file to read it.",
+      binary: "This file is not text and cannot be shown here.",
+      loadFailed: "The file could not be loaded.",
+      offline: "The file list is not saved on this device and you are offline.",
+      failed: "The file list could not be loaded.",
+      empty: "The index does not know the files of {name}.",
+      openGithub: "Open in the registry",
     },
     template: {
       title: "Create a project from {name}", creating: "Creating…",

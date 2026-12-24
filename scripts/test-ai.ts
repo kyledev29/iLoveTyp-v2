@@ -87,7 +87,7 @@ function fakeWs(initial: Record<string, string>, opts: { binary?: string[] } = {
   };
   return { ws, store, writes };
 }
-const services: AgentServices = { searchPackages: async (q) => (q === "cetz" ? [{ name: "cetz", version: "0.3.4", description: "Drawing", template: false }] : []), packageReadme: async (n) => (n === "cetz" ? "# CeTZ\nUsage" : null) };
+const services: AgentServices = { searchPackages: async (q) => (q === "cetz" ? [{ name: "cetz", version: "0.3.4", description: "Drawing", template: false }] : []), packageReadme: async (n) => (n === "cetz" ? "# CeTZ\nUsage" : null), packageFiles: async (n) => (n === "cetz" ? ["LICENSE", "src/", "src/lib.typ", "typst.toml"] : null), packageFile: async (n, v, p) => (n === "cetz" && p === "typst.toml" ? "[package]" : null) };
 const call = async (tools: ToolSet, name: string, input: unknown): Promise<string> => String(await (tools[name] as any).execute(input, { toolCallId: "t", messages: [] }));
 
 console.log("tools");

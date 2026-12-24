@@ -38,7 +38,7 @@ function fsWs(initial: Record<string, FileData>, dirs: string[] = []) {
   };
   return { ws, files, explicit };
 }
-const noServices: AgentServices = { searchPackages: async () => [], packageReadme: async () => null };
+const noServices: AgentServices = { searchPackages: async () => [], packageReadme: async () => null, packageFiles: async () => null, packageFile: async () => null };
 const call = async (tools: ToolSet, name: string, input: unknown): Promise<string> => { const r = await (tools[name] as any).execute(input, { toolCallId: "t", messages: [] }); return typeof r === "string" ? r : JSON.stringify(r); };
 const bytes = (...n: number[]) => new Uint8Array(n);
 

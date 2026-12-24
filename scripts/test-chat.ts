@@ -119,7 +119,7 @@ function fakeWs(initial: Record<string, string>) {
   };
   return { ws, store, log, updates };
 }
-const services: AgentServices = { searchPackages: async () => [], packageReadme: async () => null };
+const services: AgentServices = { searchPackages: async () => [], packageReadme: async () => null, packageFiles: async () => null, packageFile: async () => null };
 
 console.log("buildChatMessage");
 {

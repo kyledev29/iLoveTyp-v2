@@ -52,6 +52,10 @@ export interface AgentServices {
   history?: HistoryMount;
   searchPackages(query: string): Promise<PackageHit[]>;
   packageReadme(name: string, version?: string): Promise<string | null>;
+  /** Every file of one package version, paths relative to the package root ("src/lib.typ"). Null when unknown. */
+  packageFiles(name: string, version?: string): Promise<string[] | null>;
+  /** The text of one file of a package version (latest when version is omitted). Null when the file does not exist. */
+  packageFile(name: string, version: string | undefined, path: string): Promise<string | null>;
 }
 
 export type FinishStatus = "done" | "gave_up";

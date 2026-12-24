@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowUpCircle, Check, ExternalLink, FileQuestion, Trash2, WifiOff } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle, Check, ChevronDown, ChevronRight, ExternalLink, File as FileIcon, FileQuestion, Folder, Trash2, WifiOff } from "lucide-react";
 import { useI18n } from "../../i18n";
 import type { CatalogEntry, CatalogState } from "../../packages/catalog";
 import { docBase, loadDoc, type DocKind, type DocResult } from "../../packages/docs";
 import { GITHUB_URL } from "../../packages/config";
+import { buildSourceTree, filesOf, loadPackageFile, loadPackageFileUrl, loadTree, packageFileUrl, usePackageTree, type SourceNode } from "../../packages/tree";
 import { cmpVersion, dependentsOf, importLine, installPackage, isManual, useInstalled, useOnline, useTask } from "../../packages/manager";
 import { categoryLabel, formatDay } from "../../packages/meta";
 import { specKey } from "../../packages/store";
@@ -16,6 +17,9 @@ import { RemoveDialog } from "../../components/store/RemoveDialog";
 import { pkgHref } from "./routes";
 
 const chip = "inline-flex items-center rounded-full border border-line px-2.5 py-0.5 text-xs hover:border-accent";
+const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+const MD_EXT = new Set(["md", "markdown"]);
+const extOf = (p: string) => (p.includes(".") ? p.slice(p.lastIndexOf(".") + 1).toLowerCase() : "");
 
 function Info({ label, children }: { label: string; children: ReactNode }) {
   return <div className="py-2.5"><dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 break-words text-sm">{children}</dd></div>;
@@ -55,11 +59,126 @@ function Doc({ name, version, kind }: { name: string; version: string; kind: Doc
   );
 }
 
+/** The text, picture or binary note of one file of the package. */
+function FileView({ name, version, path }: { name: string; version: string; path: string }) {
+  const { t } = useI18n();
+  /** undefined = loading, null = failed; otherwise the file text. */
+  const [text, setText] = useState<string | null | undefined>(undefined);
+  const [imgUrl, setImgUrl] = useState<string | null>(null);
+  const [binary, setBinary] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let url: string | null = null;
+    setText(undefined); setImgUrl(null); setBinary(false);
+    if (IMAGE_EXT.has(extOf(path))) {
+      loadPackageFileUrl(name, version, path)
+        .then((u) => { if (alive) { url = u; setImgUrl(u); } })
+        .catch(() => { if (alive) setText(null); });
+      return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+    }
+    loadPackageFile(name, version, path)
+      .then((x) => { if (alive) { if (x !== null && x.includes("\u0000")) setBinary(true); else setText(x); } })
+      .catch(() => { if (alive) setText(null); });
+    return () => { alive = false; };
+  }, [name, version, path]);
+
+  const base = docBase({ name, version });
+  const loading = text === undefined && !imgUrl && !binary;
+  return (
+    <div className="min-w-0">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <code className="min-w-0 break-all text-xs text-muted">{path}</code>
+        {typeof text === "string" && <CopyButton text={text} label={t("store.action.copyImport")} copiedLabel={t("store.action.copied")} />}
+        <a className="inline-flex items-center gap-1 text-xs text-accent hover:underline" href={packageFileUrl(name, version, path)} target="_blank" rel="noopener noreferrer">GitHub<ExternalLink size={12} /></a>
+      </div>
+      {loading && <div className="space-y-3"><Skeleton className="h-4 w-1/2" /><Skeleton className="h-32 w-full" /></div>}
+      {binary && <Notice>{t("store.files.binary")}</Notice>}
+      {imgUrl && <img src={imgUrl} alt={path} className="max-h-96 max-w-full rounded-lg border border-line" loading="lazy" />}
+      {typeof text === "string" && (MD_EXT.has(extOf(path)) ? <Markdown text={text} base={base} /> : <PlainText text={text} />)}
+      {text === null && !imgUrl && !binary && <p className="text-sm text-muted">{t("store.files.loadFailed")}</p>}
+    </div>
+  );
+}
+
+function TreeRow({ node, depth, selected, expanded, onToggle, onSelect }: {
+  node: SourceNode; depth: number; selected: string | null; expanded: Set<string>;
+  onToggle: (path: string) => void; onSelect: (path: string) => void;
+}) {
+  const pad = { paddingLeft: `${depth * 0.9 + 0.5}rem` };
+  if (node.kind === "dir") {
+    const open = expanded.has(node.path);
+    return (
+      <div>
+        <button style={pad} onClick={() => onToggle(node.path)} className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[13px] text-muted hover:bg-sunken hover:text-fg">
+          {open ? <ChevronDown size={13} className="shrink-0" /> : <ChevronRight size={13} className="shrink-0" />}
+          <Folder size={13} className="shrink-0" /><span className="truncate">{node.name}</span>
+        </button>
+        {open && node.children?.map((c) => <TreeRow key={c.path} node={c} depth={depth + 1} selected={selected} expanded={expanded} onToggle={onToggle} onSelect={onSelect} />)}
+      </div>
+    );
+  }
+  const active = selected === node.path;
+  return (
+    <button style={pad} onClick={() => onSelect(node.path)} className={`flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left text-[13px] hover:bg-sunken ${active ? "bg-accent/10 font-medium text-fg" : "text-muted"}`}>
+      <FileIcon size={13} className="shrink-0" /><span className="truncate">{node.name}</span>
+    </button>
+  );
+}
+
+/** The source tree of one package version, rebuilt from the package file index. */
+function FilesTab({ name, version }: { name: string; version: string }) {
+  const { t } = useI18n();
+  const tree = usePackageTree();
+  const [attempt, setAttempt] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(() => new Set([""]));
+
+  useEffect(() => { void loadTree(); }, [attempt]);
+  const files = useMemo(() => filesOf(tree.tree, name, version), [tree, name, version]);
+  const nodes = useMemo(() => (files.length ? buildSourceTree(files) : []), [files]);
+  useEffect(() => {
+    setSelected(files.includes("typst.toml") ? "typst.toml" : nodes.find((n) => n.kind === "file")?.path ?? null);
+    setExpanded(new Set([""]));
+  }, [name, version, nodes, files]);
+
+  const toggle = (path: string) => setExpanded((s) => { const n = new Set(s); if (n.has(path)) n.delete(path); else n.add(path); return n; });
+
+  if (tree.status === "loading" || tree.status === "idle")
+    return <div className="space-y-3"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-40 w-full" /></div>;
+  if (!files.length) {
+    const offline = tree.refreshError === "offline";
+    return (
+      <div className="rounded-lg border border-dashed border-line px-6 py-10 text-center">
+        {offline ? <WifiOff size={26} strokeWidth={1.4} className="mx-auto text-muted" /> : <FileQuestion size={26} strokeWidth={1.4} className="mx-auto text-muted" />}
+        <p className="mt-3 text-sm">{offline ? t("store.files.offline") : tree.refreshError === "failed" ? t("store.files.failed") : t("store.files.empty", { name })}</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <Button onClick={() => setAttempt((n) => n + 1)}>{t("store.action.retry")}</Button>
+          <a className="inline-flex items-center gap-1.5 rounded-md border border-line px-3.5 py-2 text-sm hover:bg-sunken" href={`${GITHUB_URL}/${name}/${version}`} target="_blank" rel="noopener noreferrer">{t("store.files.openGithub")}<ExternalLink size={14} /></a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="min-w-0">
+        <p className="mb-1.5 px-1 text-xs text-muted">{t("store.files.count", { count: files.filter((f) => !f.endsWith("/")).length })}</p>
+        <div className="max-h-[32rem] overflow-auto rounded-xl border border-line bg-surface p-1.5">
+          {nodes.map((n) => <TreeRow key={n.path} node={n} depth={0} selected={selected} expanded={expanded} onToggle={toggle} onSelect={setSelected} />)}
+        </div>
+      </div>
+      <div className="min-w-0 rounded-xl border border-line bg-surface p-4">
+        {selected ? <FileView name={name} version={version} path={selected} /> : <p className="text-sm text-muted">{t("store.files.pick")}</p>}
+      </div>
+    </div>
+  );
+}
+
 export default function Detail({ catalog, name, version }: { catalog: CatalogState; name: string; version?: string }) {
   const { t, locale } = useI18n();
   const { records, loading } = useInstalled();
   const online = useOnline();
-  const [tab, setTab] = useState<DocKind>("readme");
+  const [tab, setTab] = useState<DocKind | "files">("readme");
   const [removing, setRemoving] = useState(false);
 
   const latest = catalog.byName.get(name);
@@ -134,14 +253,14 @@ export default function Detail({ catalog, name, version }: { catalog: CatalogSta
       <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <div className="min-w-0 lg:order-1">
           <div role="tablist" className="mb-5 flex gap-1 border-b border-line">
-            {(["readme", "license"] as DocKind[]).map((k) => (
+            {(["readme", "license", "files"] as const).map((k) => (
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                 className={`-mb-px border-b-2 px-3.5 py-2 text-sm ${tab === k ? "border-accent font-medium text-fg" : "border-transparent text-muted hover:text-fg"}`}>
-                {t(k === "readme" ? "store.doc.readme" : "store.doc.license")}
+                {t(k === "readme" ? "store.doc.readme" : k === "license" ? "store.doc.license" : "store.doc.files")}
               </button>
             ))}
           </div>
-          <div role="tabpanel"><Doc name={name} version={shown} kind={tab} /></div>
+          <div role="tabpanel">{tab === "files" ? <FilesTab name={name} version={shown} /> : <Doc name={name} version={shown} kind={tab} />}</div>
         </div>
 
         <aside className="lg:order-2" aria-label={t("store.detail.info")}>
