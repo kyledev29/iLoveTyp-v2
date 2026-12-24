@@ -40,12 +40,11 @@ async function drive(user?: string) {
 }
 
 async function drive2(s: Session, user?: string) {
-  const maxRounds = getAiSettings().maxRounds;
   const ctl = new AbortController();
   s.controller = ctl;
-  patchRun({ status: "running", round: 0, maxRounds, error: undefined, summary: "" });
+  patchRun({ status: "running", round: 0, error: undefined, summary: "" });
   await handoffBefore(); // the user's edits become a snapshot before the AI changes anything
-  const out = await runAgent({ model: s.model, system: s.system, history: s.history, user, tools: s.tools, maxRounds, signal: ctl.signal, onEvent: apply });
+  const out = await runAgent({ model: s.model, system: s.system, history: s.history, user, tools: s.tools, signal: ctl.signal, onEvent: apply });
   await handoffAfter({ summary: out.summary, status: out.status }); // and what the AI did becomes the next one
   if (session !== s) return; // the run was dismissed or the editor closed meanwhile
   s.history = out.messages;
@@ -58,14 +57,14 @@ async function drive2(s: Session, user?: string) {
 export async function startFix(req: FixRequest): Promise<void> {
   if (getRun()?.status === "running" || currentOwner()) return;
   const settings = getAiSettings(), profile = activeProfile(settings);
-  const base: RunView = { mode: "debug", scope: req.scope, status: "running", round: 0, maxRounds: settings.maxRounds, steps: [], summary: "", changes: [], reverted: false, usage: { input: 0, output: 0 } };
+  const base: RunView = { mode: "debug", scope: req.scope, status: "running", round: 0, steps: [], summary: "", changes: [], reverted: false, usage: { input: 0, output: 0 } };
   if (!isConfigured(profile)) return replaceRun({ ...base, status: "error", error: { code: "not-configured", detail: "" } });
   let model: LanguageModel;
   try { model = await createModel(profile); }
   catch (e) { return replaceRun({ ...base, status: "error", error: { code: "unknown", detail: e instanceof Error ? e.message : String(e) } }); }
 
   const tracked = trackWorkspace(req.ws);
-  const system = systemPrompt({ mode: "debug", entry: req.ws.entry(), language: req.language, rounds: settings.maxRounds, messages: req.problems.map((p) => p.message) });
+  const system = systemPrompt({ mode: "debug", entry: req.ws.entry(), language: req.language, messages: req.problems.map((p) => p.message) });
   const tools = createTools({ ws: tracked.ws, services: req.services, skills: SKILLS, caps: { images: !!profile.acceptsImages }, resize: resizeImage });
   const mine: Session = { history: [], tracked, model, system, tools, controller: null };
   session = mine;

@@ -4,7 +4,7 @@ import { useI18n, locales } from "../i18n";
 import { navigate } from "../router";
 import { APP } from "../app-info";
 import { readableOn, resetSettings, updateSettings, useSettings, type LayoutMode, type Settings, type Theme } from "../storage/settings";
-import { PROVIDERS, activeProfile, defaultBaseUrl, newProfile, removeProfile, saveProfile, setActiveProfile, setCustomInstructions, setMaxRounds, setStreamEdits, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
+import { PROVIDERS, activeProfile, defaultBaseUrl, newProfile, removeProfile, saveProfile, setActiveProfile, setCustomInstructions, setStreamEdits, useAiSettings, type AiProfile, type ProviderId } from "../ai/settings";
 import { testProfile } from "../ai/providers";
 import { ALL_TOOLS, DEFAULT_HIDDEN_TOOLS, TOOL_GROUPS, hiddenToolSet } from "../editor/toolbarConfig";
 import { listPackages, removePackage, type PkgRecord } from "../packages/store";
@@ -187,9 +187,6 @@ function AiSection() {
           <textarea value={ai.customInstructions} maxLength={4000} rows={4} onChange={(e) => setCustomInstructions(e.target.value)} className={`${input} resize-y`} />
         </Field>
       </div>
-      <Row title={t("settings.ai.rounds")} hint={t("settings.ai.roundsHint")}>
-        <input type="number" min={1} max={30} value={ai.maxRounds} aria-label={t("settings.ai.rounds")} onChange={(e) => setMaxRounds(Number(e.target.value))} className="w-20 rounded-md border border-line bg-bg px-3 py-2 text-sm" />
-      </Row>
     </>
   );
 }

@@ -1,0 +1,23 @@
+/* The stylesheet of HTML files made in iLoveTyp: <link rel="stylesheet" href="ilovetyp.css">. */
+:root { color-scheme: light; --bg: #f6f7f8; --surface: #fff; --line: #d9dfe3; --fg: #14191d; --muted: #5b6770; --accent: #0e7c86; --accent-fg: #fff; --danger: #c0362c; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #14171a; --surface: #1b1f23; --line: #2b3238; --fg: #e8ecef; --muted: #8b979f; --accent: #2fb5c2; --accent-fg: #06181a; --danger: #ff7b72; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 44rem; padding: 1.25rem; background: var(--bg); color: var(--fg); font: 14px/1.55 system-ui, sans-serif; }
+h1 { font-size: 1.4rem; margin: 0 0 .5rem; } h2 { font-size: 1.1rem; margin: 1.25rem 0 .5rem; } h3 { font-size: 1rem; }
+p { margin: .5rem 0; } a { color: var(--accent); } img, svg { max-width: 100%; }
+.muted, small { color: var(--muted); }
+.card, fieldset { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; margin: 0 0 1rem; }
+legend { font-weight: 600; padding: 0 .35rem; }
+.grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+label { display: block; margin: 0 0 .75rem; font-weight: 500; }
+label.inline { display: inline-flex; gap: .4rem; align-items: center; margin: 0; font-weight: 400; }
+input:not([type=checkbox], [type=radio], [type=range], [type=color]), select, textarea { display: block; width: 100%; margin-top: .25rem; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-weight: 400; }
+textarea { min-height: 5rem; resize: vertical; }
+input, button, select, textarea, progress { accent-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button { padding: .5rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; }
+button[type=submit], button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; }
+.badge { display: inline-block; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 99px; font-size: .8rem; }
+.note { border-left: 3px solid var(--accent); padding: .25rem .75rem; } .error { color: var(--danger); }

@@ -48,7 +48,7 @@ export function TimelinePanel() {
   const blocked = owner !== null || state.busy;
 
   const title = (n: SnapNode) => n.name || t(`timeline.kind.${n.kind}`, { path: n.detail });
-  const ended = (n: SnapNode) => (n.kind === "ai" && n.detail && n.detail in { aborted: 1, limit: 1, error: 1, gave_up: 1 } ? t(`timeline.ended.${n.detail as "aborted" | "limit" | "error" | "gave_up"}`) : "");
+  const ended = (n: SnapNode) => (n.kind === "ai" && n.detail && n.detail in { aborted: 1, limit: 1, error: 1, gave_up: 1, review: 1 } ? t(`timeline.ended.${n.detail as "aborted" | "review" | "limit" | "error" | "gave_up"}`) : "");
 
   const go = async (id: string) => {
     if (!timeline) return;

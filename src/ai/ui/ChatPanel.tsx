@@ -76,6 +76,9 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
 function TurnView({ turn, last, live, onOpenFile, onSettings }: { turn: Turn; last: boolean; live: boolean; onOpenFile: (p: string) => void; onSettings: () => void }) {
   const { t } = useI18n();
   const running = turn.status === "running";
+  // Put what needs the user's attention in front of them: a plan to review, or a form that was just made.
+  const show = live && last ? (turn.status === "review" ? turn.plan : turn.status === "done" ? turn.changes.find((c) => c.created && /\.html?$/i.test(c.path))?.path : undefined) : undefined;
+  useEffect(() => { if (show) onOpenFile(show); }, [show]); // eslint-disable-line react-hooks/exhaustive-deps
   const err = turn.error;
   return (
     <div className="space-y-2 border-b border-line px-3 py-3 text-sm">
@@ -100,14 +103,23 @@ function TurnView({ turn, last, live, onOpenFile, onSettings }: { turn: Turn; la
 
       {running && (
         <div className="flex items-center gap-2 text-xs text-muted">
-          <Loader2 size={14} className="animate-spin text-accent" />{t("ai.chat.round", { round: Math.max(1, turn.round), max: turn.maxRounds })}
+          <Loader2 size={14} className="animate-spin text-accent" />{t("ai.chat.round", { round: Math.max(1, turn.round) })}
           <button onClick={stopChat} title={t("ai.chat.stop")} aria-label={t("ai.chat.stop")} className="ml-auto rounded border border-danger/30 bg-danger/10 text-danger hover:bg-danger/20 p-1"><Square size={12} /></button>
         </div>
       )}
       {turn.status === "limit" && (
         <div className="rounded-md border border-line bg-sunken/60 p-2.5">
-          <p className="flex items-start gap-1.5 text-xs"><AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-500" />{t("ai.limit", { n: turn.maxRounds })}</p>
-          {live && last ? <div className="mt-2"><Button variant="primary" onClick={() => void continueChat()}>{t("ai.continue")}</Button></div> : <p className="mt-1 text-xs text-muted">{t("ai.chat.limitNote", { n: turn.maxRounds })}</p>}
+          <p className="flex items-start gap-1.5 text-xs"><AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-500" />{t("ai.limit")}</p>
+          {live && last ? <div className="mt-2"><Button variant="primary" onClick={() => void continueChat()}>{t("ai.continue")}</Button></div> : <p className="mt-1 text-xs text-muted">{t("ai.chat.limitNote")}</p>}
+        </div>
+      )}
+      {turn.status === "review" && turn.plan && (
+        <div className="rounded-md border border-line bg-sunken/60 p-2.5">
+          <p className="text-xs">{t("ai.planReady", { path: turn.plan })}</p>
+          <div className="mt-2 flex gap-2">
+            {live && last && <Button variant="primary" onClick={() => void continueChat()}>{t("ai.runPlan")}</Button>}
+            <Button variant="ghost" onClick={() => onOpenFile(turn.plan!)}>{t("ai.openPlan")}</Button>
+          </div>
         </div>
       )}
       {turn.status === "aborted" && <p className="text-xs text-muted">{t("ai.stopped")}</p>}

@@ -59,7 +59,7 @@ export interface AgentServices {
 }
 
 export type FinishStatus = "done" | "gave_up";
-export type RunStatus = "running" | "done" | "gave_up" | "limit" | "aborted" | "error";
+export type RunStatus = "running" | "done" | "gave_up" | "limit" | "review" | "aborted" | "error";
 
 export type ErrorCode = "not-configured" | "auth" | "not-found" | "rate-limit" | "network" | "bad-request" | "unknown";
 export interface RunError { code: ErrorCode; detail: string }

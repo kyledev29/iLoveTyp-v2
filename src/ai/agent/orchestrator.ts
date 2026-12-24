@@ -1,0 +1,184 @@
+/**
+ * TASK ANALYZER -> PLANNER -> ORCHESTRATOR -> EVALUATOR -> finish or re-plan.
+ *
+ * The analyzer and planner are the first model call: an easy request is simply answered (no extra cost);
+ * a big one calls `create_plan`. The orchestrator is this code: it runs one step at a time, each with a fresh, small context,
+ * judges the result, and asks for a new plan when a step fails.
+ */
+import { tool, type LanguageModel, type ModelMessage, type ToolSet, type UserContent } from "ai";
+import { z } from "zod";
+import { runAgent, type AgentRunOutput } from "../engine";
+import type { AgentEvent, AgentWorkspace } from "../types";
+import { markStep, nextStep, parsePlan, planPath, renderPlan, replaceOpenSteps, type NewStep, type PlanStep } from "./plan";
+
+const MAX_REPLANS = 3, MAX_STEPS = 40, TOTAL_ROUNDS = 300;
+/** Tools a research step may use: it looks, it does not touch. */
+const READ_ONLY = ["list_files", "read_file", "search", "diff_files", "view_file", "list_fonts", "compile", "search_packages", "read_package_readme", "list_package_files", "read_package_file", "read_skill"];
+const PLAN_TOOLS = ["create_plan", "run_plan"];
+
+export type OrchestratorStatus = AgentRunOutput["status"] | "review";
+export interface OrchestratorOutput extends Omit<AgentRunOutput, "status"> { status: OrchestratorStatus; /** The plan file, when the turn used one. */ plan?: string }
+
+export interface OrchestratorInput {
+  model: LanguageModel;
+  system: string;
+  history: ModelMessage[];
+  /** The new user message; undefined continues where the last run stopped. */
+  user?: string | UserContent;
+  /** The request of this turn: every step of a plan is given it again. */
+  request: string | UserContent;
+  tools: ToolSet;
+  ws: AgentWorkspace;
+  signal: AbortSignal;
+  onEvent: (e: AgentEvent) => void;
+  streamTools?: readonly string[];
+  throttleMs?: number;
+  /** Skip the planner and run the plan file (the "Run plan" button, or continuing a paused plan). */
+  execute?: boolean;
+  /** Tests only: the ceiling of one segment. */
+  maxRounds?: number;
+}
+
+const stepSchema = z.object({
+  type: z.enum(["research", "edit", "verify"]),
+  title: z.string().min(1),
+  details: z.string().optional().describe("What to do and what the result must contain: files, sections, length"),
+});
+
+export async function orchestrate(input: OrchestratorInput): Promise<OrchestratorOutput> {
+  const { ws, signal, onEvent, tools: base } = input;
+  const usage = { input: 0, output: 0 };
+  let rounds = 0;
+  const path = planPath((p) => ws.readText(p));
+  const readPlan = () => ws.readText(path) ?? "";
+
+  /** One model loop. Retries once when the answer was cut off or the connection dropped in the middle of it. */
+  async function segment(history: ModelMessage[], user: string | UserContent | undefined, tools: ToolSet, stopTools: string[]): Promise<AgentRunOutput> {
+    let h = history, u = user;
+    for (let attempt = 0; ; attempt++) {
+      const offset = rounds;
+      const out = await runAgent({
+        model: input.model, system: input.system, history: h, user: u, tools, signal, stopTools,
+        maxRounds: input.maxRounds, streamTools: input.streamTools, throttleMs: input.throttleMs,
+        onEvent: (e) => onEvent(e.type === "round" ? { type: "round", round: offset + e.round } : e),
+      });
+      rounds += out.rounds; usage.input += out.usage.input; usage.output += out.usage.output;
+      const broken = out.cut || (out.status === "error" && (out.error?.code === "unknown" || out.error?.code === "network") && out.rounds > 0);
+      if (!broken || attempt > 0 || signal.aborted) return out;
+      h = out.messages;
+      u = "Your previous answer was cut off before it was finished (too long for one call). Continue from the files as they are now. Write much smaller pieces: one section per tool call.";
+    }
+  }
+
+  /* ---------- re-planning ---------- */
+  let replans = 0;
+  const reviseTool = tool({
+    description: "Replace all steps of the plan that are still open with a better list. Use it when what you learned shows the plan is wrong or incomplete.",
+    inputSchema: z.object({ steps: z.array(stepSchema).min(1).max(20), reason: z.string() }),
+    execute: async ({ steps }: { steps: NewStep[] }) => {
+      if (replans >= MAX_REPLANS) return "Error: the plan was already revised too often. Finish with what is there.";
+      replans++;
+      await ws.writeText(path, replaceOpenSteps(readPlan(), steps));
+      return `OK: ${path} now has these open steps: ${steps.map((s) => s.title).join("; ")}`;
+    },
+  });
+
+  /* ---------- analyze + plan (one ordinary turn) ---------- */
+  if (!input.execute) {
+    let decided: "review" | "run" | null = null;
+    const tools: ToolSet = {
+      ...base,
+      create_plan: tool({
+        description: `Plan a large task before doing it: long documents, articles, documentation, presentations, multi-file changes, or anything that needs research first. The plan is saved to ${path} and each step is then carried out separately. Do NOT use it for questions or small edits. Call it alone, and write no document content in the same answer.`,
+        inputSchema: z.object({
+          goal: z.string().min(1),
+          steps: z.array(stepSchema).min(2).max(20),
+          review: z.boolean().describe("true: stop so the user can read and edit the plan first (large writing tasks, unclear structure). false: start right away."),
+        }),
+        execute: async ({ goal, steps, review }) => {
+          await ws.writeText(path, renderPlan(goal, steps));
+          decided = review ? "review" : "run";
+          return `OK: plan saved to ${path}.`;
+        },
+      }),
+      run_plan: tool({
+        description: `Carry out the open steps of the existing plan in ${path}: when the user approves it, asks to continue, or after you changed it on their request.`,
+        inputSchema: z.object({}),
+        execute: async () => {
+          if (!nextStep(parsePlan(readPlan()))) return `Error: ${path} has no open step.`;
+          decided = "run";
+          return "OK: starting.";
+        },
+      }),
+    };
+    const out = await segment(input.history, input.user, tools, PLAN_TOOLS);
+    const done = decided as "review" | "run" | null; // set inside the tools
+    if (!done || out.status !== "done") return { ...out, rounds, usage };
+    if (done === "review") return { ...out, status: "review", summary: parsePlan(readPlan()).goal, rounds, usage, plan: path };
+  }
+
+  /* ---------- execute ---------- */
+  const reports: string[] = [];
+  const finishWith = (status: OrchestratorStatus, error?: AgentRunOutput["error"]): OrchestratorOutput => {
+    const text = reports.join("\n");
+    // The next turns see the request and what came of it, not every tool call of every step.
+    const messages: ModelMessage[] = [
+      ...input.history,
+      ...(input.user !== undefined ? [{ role: "user", content: input.user } as ModelMessage] : []),
+      { role: "assistant", content: `Plan ${path} ${status === "done" ? "finished" : "not finished"}.\n${text}` },
+    ];
+    return { status, error, summary: reports.at(-1)?.replace(/^- /, "").slice(0, 280) ?? "", messages, rounds, usage, plan: path };
+  };
+
+  let failed = false;
+  for (let count = 0; count < MAX_STEPS; count++) {
+    if (signal.aborted) return finishWith("aborted");
+    const plan = parsePlan(readPlan());
+    let step: PlanStep | null = nextStep(plan);
+    if (!step) {
+      // Evaluator: whatever the steps claim, a project that no longer compiles is not finished.
+      const report = await ws.compile().catch(() => null);
+      const errors = report?.problems.filter((p) => p.severity === "error") ?? [];
+      if (!errors.length || replans >= MAX_REPLANS) { failed ||= errors.length > 0; break; }
+      replans++;
+      await ws.writeText(path, replaceOpenSteps(readPlan(), [{ type: "verify", title: "Fix the compile errors", details: errors.slice(0, 5).map((p) => `${p.path}:${p.line} ${p.message}`).join("\n") }]));
+      continue;
+    }
+    if (rounds >= TOTAL_ROUNDS) return finishWith("limit");
+
+    let result: { status: "done" | "failed"; report: string } | null = null;
+    const complete = tool({
+      description: "Finish the current step. Call it once, as soon as this step (and only this step) is done or cannot be done.",
+      inputSchema: z.object({ status: z.enum(["done", "failed"]), report: z.string().describe("Short, in the user's language: what was done, and the facts later steps need") }),
+      execute: (r) => { result = r; return "Recorded."; },
+    });
+    const usable = step.type === "research" ? Object.fromEntries(Object.entries(base).filter(([n]) => READ_ONLY.includes(n))) : base;
+    const out = await segment([], stepMessage(input.request, path, readPlan(), step), { ...usable, complete_step: complete, revise_plan: reviseTool }, ["complete_step", "revise_plan"]);
+    if (out.status === "aborted" || out.status === "limit") return finishWith(out.status);
+    if (out.status === "error") return finishWith("error", out.error);
+
+    const r = result as { status: "done" | "failed"; report: string } | null; // set inside the tool
+    const revised = nextStep(parsePlan(readPlan()))?.title !== step.title;
+    if (!r && revised) continue;
+    const state = r?.status === "failed" || out.cut ? "failed" : "done";
+    const report = r?.report || out.summary || step.title;
+    reports.push(`- ${report}`);
+    await ws.writeText(path, markStep(readPlan(), step, state, report));
+    if (state === "failed") {
+      step = { ...step, report };
+      const before = replans;
+      if (replans < MAX_REPLANS) await segment([], `${stepMessage(input.request, path, readPlan(), step)}\n\nThis step FAILED: ${report}\nDo not do the work now. Call revise_plan with the steps that reach the goal another way. If there is no way, answer why.`, { revise_plan: reviseTool }, ["revise_plan"]);
+      if (replans === before) { failed = true; break; }
+    }
+  }
+  if (nextStep(parsePlan(readPlan())) && !failed) return finishWith("limit");
+  const final = reports.at(-1)?.slice(2);
+  if (final) onEvent({ type: "text", delta: final });
+  return finishWith(failed ? "gave_up" : "done");
+}
+
+/** The whole context of one step: the request, the plan with the reports so far, and what to do now. */
+function stepMessage(request: string | UserContent, path: string, plan: string, step: PlanStep): string | UserContent {
+  const now = `<plan file="${path}">\n${plan}\n</plan>\n\nYou are carrying out this plan. Do ONLY this step now:\n[${step.type}] ${step.title}\n${step.details}\n\nEarlier steps are done; their reports are in the plan. Read files for their content. When the step is finished, call complete_step.`;
+  return typeof request === "string" ? `${request}\n\n${now}` : [...(request as Exclude<UserContent, string>), { type: "text", text: now }];
+}

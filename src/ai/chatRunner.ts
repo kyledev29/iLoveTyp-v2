@@ -3,7 +3,7 @@ import { buildChatMessage } from "./chatContext";
 import { compactHistory, dropBinary } from "./compact";
 import { writeStored } from "./chatDb";
 import { applyToTurn, getChat, patchTurn, setChat, setChatHandle, type Turn } from "./chatStore";
-import { runAgent } from "./engine";
+import { orchestrate } from "./agent/orchestrator";
 import { handoffAfter, handoffBefore } from "../timeline/handoff";
 import { acquire, currentOwner, release } from "./lock";
 import { createModel } from "./providers";
@@ -42,9 +42,11 @@ export interface SendRequest {
   model?: LanguageModel;
   /** Tests only: how often streamed edits are reported. */
   streamThrottleMs?: number;
+  /** Tests only: ceiling of model calls per segment. */
+  maxRounds?: number;
 }
 
-interface Live { turnId: string; projectId: string; model: LanguageModel; system: string; tools: ReturnType<typeof createTools>; tracked: TrackedWorkspace; controller: AbortController | null }
+interface Live { request: string | UserContent; ws: AgentWorkspace; maxRounds?: number; turnId: string; projectId: string; model: LanguageModel; system: string; tools: ReturnType<typeof createTools>; tracked: TrackedWorkspace; controller: AbortController | null }
 let live: Live | null = null;
 
 /**
@@ -109,10 +111,12 @@ async function persist() {
 async function drive(turnId: string, user?: string | UserContent, throttleMs?: number) {
   const l = live;
   if (!l || l.turnId !== turnId || !acquire("chat")) return;
-  const settings = getAiSettings(), maxRounds = settings.maxRounds;
+  const settings = getAiSettings(), before = getChat().turns.find((t) => t.id === turnId);
+  // A reviewed or paused plan goes straight to the orchestrator; anything else paused continues its conversation.
+  const execute = user === undefined && !!before?.plan;
   const ctl = new AbortController();
   l.controller = ctl;
-  patchTurn(turnId, { status: "running", round: 0, maxRounds, error: undefined });
+  patchTurn(turnId, { status: "running", round: 0, error: undefined });
   await handoffBefore(); // the user's edits become a snapshot before the AI changes anything
   const streamer = createStreamer(l.tracked.ws);
   const ws = l.tracked.ws;
@@ -125,16 +129,16 @@ async function drive(turnId: string, user?: string | UserContent, throttleMs?: n
   };
   try {
     const history = compactHistory(getChat().history as ModelMessage[], { maxChars: HISTORY_BUDGET_CHARS });
-    const out = await runAgent({
-      model: l.model, system: l.system, history, user, tools: l.tools, maxRounds, signal: ctl.signal, onEvent,
-      streamTools: settings.streamEdits && ws.stream ? ["write_file", "edit_file"] : [], throttleMs,
+    const out = await orchestrate({
+      model: l.model, system: l.system, history, user, request: l.request, tools: l.tools, ws, execute, maxRounds: l.maxRounds, signal: ctl.signal, onEvent,
+      streamTools: settings.streamEdits && ws.stream ? ["write_file", "edit_file", "fill_section"] : [], throttleMs,
     });
     await streamer.stop();
     if (live !== l) { await handoffAfter({ summary: "", status: out.status }); return; } // the chat was cleared or the project closed meanwhile
     l.controller = null;
     const prev = getChat().turns.find((t) => t.id === turnId);
     setChat({ history: out.messages });
-    patchTurn(turnId, { status: out.status, error: out.error, changes: l.tracked.changes(), usage: { input: (prev?.usage.input ?? 0) + out.usage.input, output: (prev?.usage.output ?? 0) + out.usage.output } });
+    patchTurn(turnId, { status: out.status, plan: out.plan ?? prev?.plan, error: out.error, changes: l.tracked.changes(), usage: { input: (prev?.usage.input ?? 0) + out.usage.input, output: (prev?.usage.output ?? 0) + out.usage.output } });
     await handoffAfter({ summary: turnSummary(turnId), status: out.status });
     await persist();
   } finally { release("chat"); }
@@ -147,7 +151,7 @@ export async function sendMessage(req: SendRequest): Promise<void> {
   const settings = getAiSettings(), profile = activeProfile(settings);
   const turn: Turn = {
     id: crypto.randomUUID(), text: req.text, attachments: req.files.map((f) => ({ name: f.name, kind: f.kind })), mentions: req.mentions,
-    steps: [], status: "running", round: 0, maxRounds: settings.maxRounds, changes: [], reverted: false, usage: { input: 0, output: 0 }, at: Date.now(),
+    steps: [], status: "running", round: 0, changes: [], reverted: false, usage: { input: 0, output: 0 }, at: Date.now(),
   };
   setChat((s) => ({ turns: [...s.turns, turn], draft: "", pending: [] }));
 
@@ -169,8 +173,8 @@ export async function sendMessage(req: SendRequest): Promise<void> {
   const user: string | UserContent = natives.length ? [{ type: "text", text: context }, ...natives] : context;
 
   live = {
-    turnId: turn.id, projectId: req.projectId, model, tracked, controller: null,
-    system: res.systemPrompt({ mode: "chat", entry: req.ws.entry(), language: req.language, rounds: settings.maxRounds, messages: req.problems.map((p) => p.message), custom: settings.customInstructions }),
+    turnId: turn.id, projectId: req.projectId, model, tracked, request: user, ws: req.ws, maxRounds: req.maxRounds, controller: null,
+    system: res.systemPrompt({ mode: "chat", entry: req.ws.entry(), language: req.language, messages: req.problems.map((p) => p.message), custom: settings.customInstructions }),
     tools: createTools({ ws: tracked.ws, services: req.services, skills: res.SKILLS, finish: false, caps: { images: !!profile?.acceptsImages }, resize: resizeImage }),
   };
   setChat({ live: turn.id });

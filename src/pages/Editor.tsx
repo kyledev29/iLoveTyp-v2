@@ -14,7 +14,7 @@ import { toMissing, toProblems, languageName } from "../ai/adapt";
 import { startFix } from "../ai/actions";
 import { resetRun, useAgentRun } from "../ai/store";
 import { changeRange } from "../ai/diff";
-import { isChatRunning, loadChatFor, resetChat, useChat } from "../ai/chatStore";
+import { getChat, isChatRunning, loadChatFor, resetChat, sendChat, useChat } from "../ai/chatStore";
 import type { FixScope } from "../ai/context";
 import type { AgentServices, AgentWorkspace, CompileReport } from "../ai/types";
 import { getCatalog, loadCatalog, searchEntries } from "../packages/catalog";
@@ -31,6 +31,8 @@ import { Presenter } from "../preview/Presenter";
 import { classifyLink, linkHref } from "../preview/links";
 import { CodeEditor, type CodeEditorHandle } from "../editor/CodeEditor";
 import { SvgPreview } from "../editor/SvgPreview";
+import { HtmlPreview } from "../editor/HtmlPreview";
+import { formMessage, type FormSubmission } from "../preview/html/sandbox";
 import type { MarkdownPreviewHandle } from "../editor/MarkdownPreview";
 import { cycleHeading, gotoLine, headingLevelAt, insertAtCursor, insertBlock, setHeading, toggleFormat, toggleLinePrefix, wrapSelection } from "../editor/commands";
 import { HeadingControl } from "../editor/HeadingControl";
@@ -529,6 +531,8 @@ export default function EditorPage({ id }: { id: string }) {
   const isMd = typeof activeData === "string" && /\.(md|markdown)$/i.test(active);
   /** PDFs are shown read-only and take the whole work area. */
   const isPdf = activeData instanceof Uint8Array && /\.pdf$/i.test(active);
+  /** HTML files run next to their source, sandboxed. */
+  const isHtml = typeof activeData === "string" && /\.html?$/i.test(active);
   const isTyp = typeof activeData === "string" && active.endsWith(".typ");
   // The same toolbar edits Typst and Markdown; each button inserts the syntax of the open file's language.
   const toolsOff = (isTyp && engine === "error") || !(isTyp || isMd);
@@ -635,6 +639,15 @@ export default function EditorPage({ id }: { id: string }) {
   const layoutItems: Menu["items"] = (["auto", "desktop", "mobile"] as LayoutMode[]).map((v) => ({ label: t(`settings.layouts.${v}`), checked: settings.layoutMode === v, onClick: () => updateSettings({ layoutMode: v }) }));
 
   /* ---------- AI agent ---------- */
+  /** A form of an HTML preview, confirmed by the user: it becomes the next chat message. */
+  const submitForm = (path: string, s: FormSubmission): boolean => {
+    const chat = getChat();
+    if (chat.projectId !== id || !chat.loaded || isChatRunning(chat) || agentRun?.status === "running") return false;
+    setPanel("chat");
+    if (mobile) setMview("sidebar");
+    void sendChat({ projectId: id, ws: agentWs, services: agentServices, text: formMessage(path, s), files: [], mentions: [], problems: toProblems(diags), missing: toMissing(missing), language: languageName(locale) });
+    return true;
+  };
   /** Applies the agent's text to a file. In the open file it is a normal edit (undo works, the cursor stays); elsewhere the file is written. */
   /**
    * While the model is still writing a file, the editor shows the text so far. `streamBase` keeps the text the file had
@@ -1147,10 +1160,10 @@ export default function EditorPage({ id }: { id: string }) {
             )}
             <section aria-label="Preview" className={`relative flex min-w-0 flex-1 flex-col ${showPreview ? "" : "hidden"}`}>
               <div className={`h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-3 text-xs text-muted ${mobile ? "hidden" : "flex"}`}>
-                <span className="flex min-w-0 items-center gap-1.5 truncate">{pinned && <Pin size={12} className="shrink-0 text-accent" />}<span className="truncate">{isSvg ? t("editor.svg.label", { name: base(active) }) : isMd ? t("editor.md.label", { name: base(active) }) : previewMain ? previewLabel : ""}</span></span>
+                <span className="flex min-w-0 items-center gap-1.5 truncate">{pinned && <Pin size={12} className="shrink-0 text-accent" />}<span className="truncate">{isSvg ? t("editor.svg.label", { name: base(active) }) : isMd ? t("editor.md.label", { name: base(active) }) : isHtml ? t("editor.html.label", { name: base(active) }) : previewMain ? previewLabel : ""}</span></span>
                 <span className="flex shrink-0 items-center gap-1">
-                  {!isSvg && !isMd && errorCount > 0 && <span className="text-danger">{t("editor.status.errors", { count: errorCount })}</span>}
-                  {!isSvg && !isMd && warnCount > 0 && <span>{t("editor.status.warnings", { count: warnCount })}</span>}
+                  {!isSvg && !isMd && !isHtml && errorCount > 0 && <span className="text-danger">{t("editor.status.errors", { count: errorCount })}</span>}
+                  {!isSvg && !isMd && !isHtml && warnCount > 0 && <span>{t("editor.status.warnings", { count: warnCount })}</span>}
                   <button aria-label={t("editor.view.zoomOut")} title={t("editor.view.zoomOut")} onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))} className="rounded p-1 hover:bg-sunken hover:text-fg"><Minus size={14} /></button>
                   <span className="w-10 text-center" aria-label={t("editor.zoom")}>{Math.round(zoom * 100)}%</span>
                   <button aria-label={t("editor.view.zoomIn")} title={t("editor.view.zoomIn")} onClick={() => setZoom((z) => Math.min(3, +(z + 0.1).toFixed(2)))} className="rounded p-1 hover:bg-sunken hover:text-fg"><Plus size={14} /></button>
@@ -1175,6 +1188,11 @@ export default function EditorPage({ id }: { id: string }) {
               )}
               {status.error && <p role="alert" className="absolute inset-x-0 bottom-0 bg-danger px-3 py-1.5 text-sm text-white">{status.error}</p>}
               {isSvg && <div className={`absolute inset-x-0 bottom-0 z-10 bg-sunken ${mobile ? "top-0" : "top-8"}`}><SvgPreview source={activeText} zoom={zoom} /></div>}
+              {isHtml && (
+                <div className={`absolute inset-x-0 bottom-0 z-10 bg-surface ${mobile ? "top-0" : "top-8"}`}>
+                  <HtmlPreview source={activeText} path={active} dark={dark} zoom={zoom} onSubmit={submitForm} />
+                </div>
+              )}
               {isMd && (
                 <div className={`absolute inset-x-0 bottom-0 z-10 bg-sunken ${mobile ? "top-0" : "top-8"}`}>
                   <Suspense fallback={null}>

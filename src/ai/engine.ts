@@ -1,4 +1,5 @@
 import { hasToolCall, isStepCount, parsePartialJson, streamText, type LanguageModel, type ModelMessage, type ToolSet, type UserContent } from "ai";
+import { createGuard, SAFETY_CEILING } from "./agent/guard";
 import { isFailure } from "./tools";
 import type { AgentEvent, FinishStatus, RunError, RunStatus } from "./types";
 
@@ -10,8 +11,10 @@ export interface AgentRunInput {
   /** The new user message; leave undefined to continue where the last run stopped. */
   user?: string | UserContent;
   tools: ToolSet;
-  /** Model calls allowed in this run. */
-  maxRounds: number;
+  /** Ceiling of model calls. Normally left out: a run pauses when it stops making progress (see agent/guard.ts). */
+  maxRounds?: number;
+  /** A successful call of one of these ends the run (`finish_task` always does). */
+  stopTools?: readonly string[];
   signal: AbortSignal;
   onEvent: (e: AgentEvent) => void;
   /** Tools whose arguments are reported while they are still being written (`tool-input` events). */
@@ -28,6 +31,8 @@ export interface AgentRunOutput {
   messages: ModelMessage[];
   rounds: number;
   usage: { input: number; output: number };
+  /** The model ran into its output limit: the last answer is incomplete. */
+  cut?: boolean;
 }
 
 /** Turns whatever the SDK or the network threw into a code the UI can translate. */
@@ -47,20 +52,25 @@ const isAbort = (e: unknown, signal: AbortSignal) => signal.aborted || (e as { n
 
 /**
  * One run of the tool loop: the model calls tools until it calls `finish_task`, answers without a tool call,
- * or uses its `maxRounds` (then the caller may ask the user whether to continue).
+ * or stops making progress (then the caller may ask the user whether to continue).
  */
 export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
-  const { model, system, history, user, tools, maxRounds, signal, onEvent, streamTools = [], throttleMs = 90 } = input;
+  const { model, system, history, user, tools, maxRounds = SAFETY_CEILING, stopTools = [], signal, onEvent, streamTools = [], throttleMs = 90 } = input;
   const raw = new Map<string, { name: string; text: string; last: number }>();
   const messages: ModelMessage[] = [...history, ...(user !== undefined ? [{ role: "user", content: user } as ModelMessage] : [])];
   const generated: ModelMessage[] = [];
   const usage = { input: 0, output: 0 };
+  const guard = createGuard();
+  let stopped = false, cut = false;
   let rounds = 0, finish: { status: FinishStatus; summary: string } | null = null, lastText = "", stepText = "", error: RunError | undefined;
 
   const result = streamText({
     model, instructions: system, messages, tools, abortSignal: signal, maxRetries: 1,
     onError: () => {}, // reported through the stream below; the SDK would only log it a second time
-    stopWhen: [isStepCount(maxRounds), hasToolCall("finish_task")],
+    stopWhen: [isStepCount(maxRounds), hasToolCall("finish_task"), () => guard.stalled(), ({ steps }) => {
+      stopped = !!steps.at(-1)?.toolResults.some((r) => stopTools.includes(r.toolName) && !isFailure(String(r.output)));
+      return stopped;
+    }],
     // Only whole steps are kept: a half-finished step (tool call without result) would make the history invalid.
     onStepEnd: (step) => { generated.push(...step.response.messages); },
   });
@@ -90,16 +100,19 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
             const a = part.input as { status?: FinishStatus; summary?: string };
             finish = { status: a.status === "gave_up" ? "gave_up" : "done", summary: (a.summary ?? "").trim() };
           }
+          guard.call(part.toolName, part.input);
           onEvent({ type: "tool-call", id: part.toolCallId, name: part.toolName, input: part.input });
           break;
         case "tool-result": {
           const o = part.output as { summary?: unknown } | string;
           const out = typeof o === "string" ? o : typeof o?.summary === "string" ? o.summary : JSON.stringify(o); // a picture result carries its bytes: the user only needs the summary
+          guard.result(part.toolName, isFailure(out));
           onEvent({ type: "tool-result", id: part.toolCallId, name: part.toolName, output: out, failed: isFailure(out) });
           break;
         }
         case "tool-error": {
           const msg = part.error instanceof Error ? part.error.message : String(part.error);
+          guard.result(part.toolName, true);
           onEvent({ type: "tool-result", id: part.toolCallId, name: part.toolName, output: `Error: ${msg}`, failed: true });
           break;
         }
@@ -107,6 +120,8 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
           const u = part.usage as { inputTokens?: number; outputTokens?: number };
           usage.input += u?.inputTokens ?? 0; usage.output += u?.outputTokens ?? 0;
           if (stepText.trim()) lastText = stepText;
+          cut = part.finishReason === "length";
+          guard.endStep();
           break;
         }
         case "error": if (!isAbort(part.error, signal)) error = explainError(part.error); break;
@@ -118,15 +133,15 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
     if (!isAbort(e, signal)) error = explainError(e);
   }
 
-  const base = { messages: [...messages, ...generated], rounds, usage };
+  const base = { messages: [...messages, ...generated], rounds, usage, cut };
   if (signal.aborted) return { ...base, status: "aborted", summary: "" };
   if (error) return { ...base, status: "error", summary: "", error };
   if (finish) return { ...base, status: finish.status, summary: finish.summary || firstSentence(lastText) };
 
   let reason = "";
   try { reason = await result.finishReason; } catch { /* already reported */ }
-  // The loop was cut by the round limit while the model still wanted to call tools.
-  if (reason === "tool-calls" && rounds >= maxRounds) return { ...base, status: "limit", summary: firstSentence(lastText) };
+  // Paused by the guard or the ceiling while the model still wanted to call tools.
+  if (reason === "tool-calls" && !stopped && (guard.stalled() || rounds >= maxRounds)) return { ...base, status: "limit", summary: firstSentence(lastText) };
   return { ...base, status: "done", summary: firstSentence(lastText) };
 }
 

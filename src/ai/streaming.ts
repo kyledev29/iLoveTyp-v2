@@ -1,11 +1,12 @@
 import { parseVPath } from "./history";
+import { fillMarker } from "./tools";
 
 export interface Preview { path: string; text: string }
 
 const completeLines = (s: string) => s.slice(0, s.lastIndexOf("\n") + 1);
 
 /**
- * What a file should look like while the model is still writing the arguments of `write_file` or `edit_file`.
+ * What a file should look like while the model is still writing the arguments of `write_file`, `edit_file` or `fill_section`.
  * `partial` is the JSON parsed so far; `base` gives a file's text before this call touched it.
  * Returns null while there is nothing safe to show yet.
  */
@@ -20,6 +21,12 @@ export function previewFor(name: string, partial: unknown, base: (path: string) 
     if (typeof a.content !== "string") return null;
     const text = completeLines(a.content); // whole lines only: a half-typed line would only make the preview flicker
     return text ? { path, text } : null;
+  }
+  if (name === "fill_section") {
+    if (typeof a.content !== "string" || typeof a.section !== "string") return null;
+    const text = base(path), done = completeLines(a.content);
+    const next = text === null || !done ? null : fillMarker(text, a.section, done);
+    return next === null ? null : { path, text: next };
   }
   if (name === "edit_file") {
     if (typeof a.old_str !== "string" || typeof a.new_str !== "string" || !a.old_str) return null;

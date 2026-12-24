@@ -17,7 +17,8 @@ export interface Turn {
   steps: StepView[];
   status: RunStatus;
   round: number;
-  maxRounds: number;
+  /** The plan file of a planned task. */
+  plan?: string;
   error?: RunError;
   changes: FileChange[];
   reverted: boolean;
@@ -59,7 +60,8 @@ export interface ChatHandle { abort(): void; resume(): Promise<void>; undo(): Pr
 let handle: ChatHandle | null = null;
 export const setChatHandle = (h: ChatHandle | null) => { handle = h; };
 export const stopChat = () => handle?.abort();
-export const continueChat = async () => { if (state.live && state.turns.find((t) => t.id === state.live)?.status === "limit") await handle?.resume(); };
+/** Resumes a paused run, or starts a plan the user has reviewed. */
+export const continueChat = async () => { const s = state.turns.find((t) => t.id === state.live)?.status; if (s === "limit" || s === "review") await handle?.resume(); };
 export const undoLastTurn = async () => { if (!isChatRunning()) await handle?.undo(); };
 
 /** Shows the chat of a project: the saved one, or an empty one. */

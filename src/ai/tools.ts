@@ -11,6 +11,9 @@ import type { AgentServices, AgentWorkspace, CompileReport } from "./types";
 export const isFailure = (out: string) => out.startsWith("Error:");
 
 const MAX_READ_LINES = 400, MAX_READ_CHARS = 24_000, MAX_HITS = 40, MAX_WRITE_CHARS = 300_000, MAX_README = 10_000, MAX_LISTED = 300, MAX_FILES_PER_OP = 500;
+/** One call may not write more than this: a longer answer risks a timeout and loses everything. */
+export const MAX_CHUNK_CHARS = 8_000;
+const tooBig = (n: number) => `Error: ${n} characters in one call is too much (limit ${MAX_CHUNK_CHARS}). First write_file a skeleton with one marker per section (// @section:intro in .typ, <!-- @section:intro --> in .md and .html), then fill one section per call with fill_section.`;
 const MAX_IMAGE_BYTES = 4_000_000, MAX_DOC_CHARS = 30_000;
 const TEXT_EXT = /\.(typ|bib|yml|yaml|json|csv|tsv|txt|md|toml|xml|svg|html|css|js)$/i;
 const IMAGE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
@@ -20,6 +23,17 @@ export function cleanPath(p: string): string | null {
   const v = p.trim().replace(/^\.?\/+/, "");
   if (!v || v.includes("\\") || v.split("/").some((s) => s === ".." || s === "" || s === ".")) return null;
   return v;
+}
+
+/** A line that only holds a section marker, in any of the comment styles. */
+const MARKER_LINE = /^[ \t]*(?:\/\/|<!--|\/\*)[ \t]*@section:([\w-]+)[ \t]*(?:-->|\*\/)?[ \t]*$/;
+export const markersOf = (text: string) => text.split("\n").flatMap((l) => MARKER_LINE.exec(l)?.[1] ?? []);
+export function fillMarker(text: string, section: string, content: string, more = false): string | null {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => MARKER_LINE.exec(l)?.[1] === section);
+  if (at === -1) return null;
+  lines.splice(at, 1, content.replace(/\n$/, ""), ...(more ? [lines[at]] : []));
+  return lines.join("\n");
 }
 
 /** Lines of a text; the empty piece after a final newline is not a line. */
@@ -271,6 +285,7 @@ export function createTools({ ws, services, skills, finish = true, caps = { imag
       description: "Replace text in an existing file of the project. old_str must match the file exactly (whitespace included) and be unique, unless replace_all is true. Do not include the line numbers printed by read_file.",
       inputSchema: z.object({ path: z.string(), old_str: z.string().min(1), new_str: z.string(), replace_all: z.boolean().optional() }),
       execute: safe(async ({ path, old_str, new_str, replace_all }) => {
+        if (new_str.length > MAX_CHUNK_CHARS) return tooBig(new_str.length);
         const m = mainPath(path);
         if ("err" in m) return m.err;
         const p = m.path;
@@ -296,14 +311,14 @@ export function createTools({ ws, services, skills, finish = true, caps = { imag
     }),
 
     write_file: tool({
-      description: "Create a text file (missing folders are created), or replace a whole file. Prefer edit_file for changes to existing files.",
+      description: `Create a text file (missing folders are created), or replace a whole file. At most ${MAX_CHUNK_CHARS} characters: for anything long write only the skeleton with section markers, then use fill_section. Prefer edit_file for changes to existing files.`,
       inputSchema: z.object({ path: z.string(), content: z.string() }),
       execute: safe(async ({ path, content }) => {
         const m = mainPath(path);
         if ("err" in m) return m.err;
         const p = m.path;
         if (!TEXT_EXT.test(p)) return `Error: only text files can be written (${TEXT_EXT.source}).`;
-        if (content.length > MAX_WRITE_CHARS) return `Error: the content is too long (max ${MAX_WRITE_CHARS} characters).`;
+        if (content.length > MAX_CHUNK_CHARS) return tooBig(content.length);
         if (ws.dirs().includes(p)) return `Error: "${p}" is a folder.`;
         const b = blocker(p);
         if (b) return `Error: "${b}" is a file, so "${p}" cannot be placed inside it.`;
@@ -311,6 +326,24 @@ export function createTools({ ws, services, skills, finish = true, caps = { imag
         if (existed && ws.readText(p) === null) return `Error: "${p}" is a binary file and cannot be overwritten.`;
         await ws.writeText(p, content);
         return `OK: ${existed ? "replaced" : "created"} ${p} (${splitLines(content).length} lines).`;
+      }),
+    }),
+
+    fill_section: tool({
+      description: "Replace one `@section:<name>` marker line of a skeleton with the content of that section. Set more=true when the section continues in a later call: the marker is then kept after what you wrote.",
+      inputSchema: z.object({ path: z.string(), section: z.string().min(1), content: z.string(), more: z.boolean().optional() }),
+      execute: safe(async ({ path, section, content, more }) => {
+        if (content.length > MAX_CHUNK_CHARS) return tooBig(content.length);
+        const m = mainPath(path);
+        if ("err" in m) return m.err;
+        const text = ws.readText(m.path);
+        if (text === null) return `Error: "${m.path}" does not exist or is not a text file.`;
+        const next = fillMarker(text, section, content, more);
+        if (next === null) return `Error: no marker "@section:${section}" in "${m.path}". Markers there: ${markersOf(text).join(", ") || "(none)"}.`;
+        if (next.length > MAX_WRITE_CHARS) return `Error: the file would be too long (max ${MAX_WRITE_CHARS} characters).`;
+        await ws.writeText(m.path, next);
+        const left = markersOf(next);
+        return `OK: filled "${section}" in ${m.path}.${left.length ? ` Open sections: ${left.join(", ")}.` : " No open section is left."}`;
       }),
     }),
 

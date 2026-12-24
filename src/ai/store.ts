@@ -20,7 +20,6 @@ export interface RunView {
   scope: FixScope;
   status: RunStatus;
   round: number;
-  maxRounds: number;
   steps: StepView[];
   summary: string;
   error?: RunError;
@@ -63,7 +62,7 @@ export function useAgentRun(): RunView | null {
 }
 
 export const stopRun = () => handle?.abort();
-/** After the round limit: run again with the same conversation. */
+/** After a pause: run again with the same conversation. */
 export const continueRun = async () => { if (view?.status === "limit") await handle?.resume(); };
 /** Puts every file the agent touched back as it was before the run. */
 export const revertRun = async () => { if (view && view.status !== "running") await handle?.revert(); };

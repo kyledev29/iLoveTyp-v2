@@ -13,10 +13,10 @@ export function AgentRunCard({ run, onSettings }: { run: RunView; onSettings: ()
     : run.status === "done" ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-600" />
     : run.status === "error" ? <XCircle size={16} className="mt-0.5 shrink-0 text-danger" />
     : <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-500" />;
-  const title = running ? t("ai.running", { round: Math.max(1, run.round), max: run.maxRounds })
+  const title = running ? t("ai.running", { round: Math.max(1, run.round) })
     : run.status === "done" ? t("ai.done")
     : run.status === "gave_up" ? t("ai.gaveUp")
-    : run.status === "limit" ? t("ai.limit", { n: run.maxRounds })
+    : run.status === "limit" ? t("ai.limit")
     : run.status === "aborted" ? t("ai.stopped")
     : t(`ai.errors.${err?.code ?? "unknown"}`);
   const detail = run.status === "error" && err && err.code !== "not-configured" && err.detail ? err.detail.slice(0, 300) : "";

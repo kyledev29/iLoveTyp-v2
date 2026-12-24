@@ -273,17 +273,13 @@ const langs = { language: "English", resources };
   setStreamEdits(true);
 
   // 5. the round limit, then continue
-  mem.set("ilovetyp.ai", JSON.stringify({ profiles: [], maxRounds: 1 })); // a limit of one round (read below through the setting)
-  const { setMaxRounds } = await import("../src/ai/settings.ts");
-  setMaxRounds(1);
   const f = fakeWs({ "main.typ": "x\n" });
   const model = scripted([{ calls: [{ name: "read_file", input: { path: "main.typ" } }] }, { text: "All read." }]);
-  await sendMessage({ projectId: "p1", ws: f.ws, services, text: "Look", files: [], mentions: [], problems: [], missing: [], ...langs, model });
+  await sendMessage({ projectId: "p1", ws: f.ws, services, text: "Look", files: [], mentions: [], problems: [], missing: [], ...langs, model, maxRounds: 1 });
   eq("limit reached after one round", getChat().turns.at(-1)!.status, "limit");
   await continueChat();
   eq("continue finishes the same turn", [getChat().turns.at(-1)!.status, getChat().turns.at(-1)!.steps.at(-1)?.text], ["done", "All read."]);
   eq("still one turn per message", getChat().turns.length, 6);
-  setMaxRounds(5);
 
   // 6. not configured, busy, attachments in the message
   await sendMessage({ projectId: "p1", ws: f.ws, services, text: "No model", files: [], mentions: [], problems: [], missing: [], ...langs });
@@ -309,12 +305,10 @@ const langs = { language: "English", resources };
     await sendMessage({ projectId: "p1", ws: h2.ws, services, text: "Shorten", files: [], mentions: [], problems: [], missing: [], ...langs, model: scripted([{ calls: [{ name: "edit_file", input: inp }] }, { text: "**Shortened** the greeting.\nDone." }]) });
     eq("before the edit and after it, with the assistant's first line as the summary", calls, ["before:16", "after:done:Shortened the greeting.:7"]);
     calls.length = 0;
-    setMaxRounds(1);
     const lim = scripted([{ calls: [{ name: "read_file", input: { path: "main.typ" } }] }, { text: "ok" }]);
-    await sendMessage({ projectId: "p1", ws: h2.ws, services, text: "Look", files: [], mentions: [], problems: [], missing: [], ...langs, model: lim });
+    await sendMessage({ projectId: "p1", ws: h2.ws, services, text: "Look", files: [], mentions: [], problems: [], missing: [], ...langs, model: lim, maxRounds: 1 });
     await continueChat();
     eq("a paused run hands over too, and continuing starts with a new handover", calls.map((c) => c.split(":").slice(0, 2).join(":")), ["before:7", "after:limit", "before:7", "after:done"]);
-    setMaxRounds(5);
     setHandoffHandler(null);
   }
 

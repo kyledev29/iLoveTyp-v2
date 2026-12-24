@@ -57,10 +57,10 @@ ok("name must match folder", threw);
 console.log("prompts");
 const sys = buildSystemPrompt(
   { system: readFileSync("src/ai/prompts/system.md", "utf8"), modes: { debug: readFileSync("src/ai/prompts/debug.md", "utf8") } },
-  { mode: "debug", entry: "main.typ", language: "Vietnamese", rounds: 5, skills },
+  { mode: "debug", entry: "main.typ", language: "Vietnamese", skills },
 );
 ok("placeholders are all filled", !/\{\{/.test(sys));
-ok("entry, language and rounds", sys.includes("`main.typ`") && sys.includes("in Vietnamese") && sys.includes("at most 5 rounds"));
+ok("entry and language; no fixed round count", sys.includes("`main.typ`") && sys.includes("in Vietnamese") && !/at most \d+ rounds/.test(sys));
 ok("skill index lists both skills", sys.includes("- typst-debugging:") && sys.includes("- typst-syntax:"));
 ok("auto-loaded skills are embedded", sys.includes('<skill name="typst-syntax">') && sys.includes('<skill name="typst-debugging">'));
 ok("index text matches", skillIndex(skills).split("\n").length === skills.length);
@@ -254,9 +254,8 @@ console.log("settings store");
   (globalThis as any).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, String(v)), removeItem: (k: string) => void mem.delete(k) };
   const st = await import("../src/ai/settings.ts");
   const s0 = st.getAiSettings();
-  eq("garbage is dropped, active falls back, rounds are clamped", [s0.profiles.map((p) => p.id), s0.activeId, s0.maxRounds], [["a", "c"], "a", 30]);
+  eq("garbage is dropped (the old round limit too), active falls back", [s0.profiles.map((p) => p.id), s0.activeId, "maxRounds" in s0], [["a", "c"], "a", false]);
   eq("older profiles get their provider's address; a self-hosted one stays empty", s0.profiles.map((p) => p.baseUrl), ["https://api.openai.com/v1", ""]);
-  eq("clampRounds", [st.clampRounds(0), st.clampRounds("7"), st.clampRounds("x"), st.clampRounds(2.9)], [1, 7, 5, 2]);
   const n = st.newProfile("openai-compatible");
   ok("a new profile is not configured", !st.isConfigured(n));
   eq("a new profile starts with its provider's address", [n.baseUrl, st.newProfile("anthropic").baseUrl, st.newProfile("google").baseUrl, st.newProfile("openrouter").baseUrl, st.defaultBaseUrl("openai")], ["http://localhost:11434/v1", "https://api.anthropic.com/v1", "https://generativelanguage.googleapis.com/v1beta", "https://openrouter.ai/api/v1", "https://api.openai.com/v1"]);
@@ -266,8 +265,7 @@ console.log("settings store");
   eq("saved and active", [st.getAiSettings().profiles.length, st.activeProfile()?.id === n.id], [3, true]);
   st.removeProfile(n.id);
   eq("removing the active profile selects another", st.getAiSettings().activeId, "a");
-  st.setMaxRounds(3);
-  eq("persisted", JSON.parse(mem.get("ilovetyp.ai")!).maxRounds, 3);
+  eq("persisted", JSON.parse(mem.get("ilovetyp.ai")!).activeId, "a");
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

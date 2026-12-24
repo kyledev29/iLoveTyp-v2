@@ -16,7 +16,8 @@
     "test:ai": "tsx scripts/test-ai.ts",
     "test:chat": "tsx scripts/test-chat.ts",
     "test:timeline": "tsx scripts/test-timeline.ts",
-    "test:fs": "tsx scripts/test-fs.ts"
+    "test:fs": "tsx scripts/test-fs.ts",
+    "test:agent": "tsx scripts/test-agent.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",

@@ -25,8 +25,6 @@ export interface AiProfile {
 export interface AiSettings {
   profiles: AiProfile[];
   activeId: string | null;
-  /** Model calls ("rounds") one run may use before it pauses and asks whether to continue. */
-  maxRounds: number;
   /** Show the model's edits in the editor as they are written (otherwise each edit lands as one block). */
   streamEdits: boolean;
   /** Extra rules the user wants the assistant to follow in every project. */
@@ -34,10 +32,7 @@ export interface AiSettings {
 }
 
 const KEY = "ilovetyp.ai";
-export const DEFAULT_MAX_ROUNDS = 5;
-const DEFAULTS: AiSettings = { profiles: [], activeId: null, maxRounds: DEFAULT_MAX_ROUNDS, streamEdits: true, customInstructions: "" };
-
-export const clampRounds = (n: unknown) => { const v = Math.floor(Number(n)); return Number.isFinite(v) ? Math.min(30, Math.max(1, v)) : DEFAULT_MAX_ROUNDS; };
+const DEFAULTS: AiSettings = { profiles: [], activeId: null, streamEdits: true, customInstructions: "" };
 
 function load(): AiSettings {
   try {
@@ -49,7 +44,7 @@ function load(): AiSettings {
       acceptsPdf: typeof p.acceptsPdf === "boolean" ? p.acceptsPdf : PROVIDERS.find((x) => x.id === p.provider)!.files,
     })) : [];
     const activeId = profiles.some((p) => p.id === raw.activeId) ? raw.activeId : profiles[0]?.id ?? null;
-    return { profiles, activeId, maxRounds: clampRounds(raw.maxRounds ?? DEFAULT_MAX_ROUNDS), streamEdits: raw.streamEdits !== false, customInstructions: typeof raw.customInstructions === "string" ? raw.customInstructions.slice(0, 4000) : "" };
+    return { profiles, activeId, streamEdits: raw.streamEdits !== false, customInstructions: typeof raw.customInstructions === "string" ? raw.customInstructions.slice(0, 4000) : "" };
   } catch { return DEFAULTS; }
 }
 
@@ -65,7 +60,6 @@ export const getAiSettings = () => state;
 export function useAiSettings(): AiSettings {
   return useSyncExternalStore((cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; }, () => state);
 }
-export const setMaxRounds = (n: number) => commit({ ...state, maxRounds: clampRounds(n) });
 export const setStreamEdits = (v: boolean) => commit({ ...state, streamEdits: v });
 export const setCustomInstructions = (v: string) => commit({ ...state, customInstructions: v.slice(0, 4000) });
 export const setActiveProfile = (id: string) => commit({ ...state, activeId: id });
