@@ -1,11 +1,16 @@
 import type { useI18n } from "../../i18n";
+import { parseVPath } from "../history";
 import type { StepView } from "../store";
 
 type T = ReturnType<typeof useI18n>["t"];
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The file a tool step is about, if it is one that reads or changes a file. */
-export const stepPath = (s: StepView): string => (s.name === "read_file" || s.name === "edit_file" || s.name === "write_file" ? str((s.input as Record<string, unknown> | undefined)?.path) : "");
+export const stepPath = (s: StepView): string => {
+  if (s.name !== "read_file" && s.name !== "edit_file" && s.name !== "write_file") return "";
+  const v = parseVPath(str((s.input as Record<string, unknown> | undefined)?.path));
+  return "kind" in v && v.kind === "main" ? v.path : ""; // snapshots and the history map are not files of the project
+};
 
 /** One line for a tool call: what the agent did. */
 export function toolLabel(t: T, s: StepView): string {
@@ -21,6 +26,13 @@ export function toolLabel(t: T, s: StepView): string {
     case "read_package_readme": return t("ai.tool.read_package_readme", { name: str(a.name) });
     case "read_skill": return t("ai.tool.read_skill", { name: str(a.name) });
     case "finish_task": return t("ai.tool.finish_task");
+    case "list_fonts": return t("ai.tool.list_fonts");
+    case "create_dir": return t("ai.tool.create_dir", { path: str(a.path) });
+    case "delete_path": return t("ai.tool.delete_path", { path: str(a.path) });
+    case "move_path": return t("ai.tool.move_path", { from: str(a.from), to: str(a.to) });
+    case "copy_path": return t("ai.tool.copy_path", { from: str(a.from), to: str(a.to) });
+    case "view_file": return t("ai.tool.view_file", { path: str(a.path) });
+    case "diff_files": return t("ai.tool.diff_files", { a: str(a.a), b: str(a.b) });
     default: return s.name ?? "";
   }
 }

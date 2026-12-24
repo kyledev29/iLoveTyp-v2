@@ -11,6 +11,7 @@ import { activeProfile, getAiSettings, isConfigured } from "./settings";
 import type { Skill } from "./skills/registry";
 import type { SystemPromptInput } from "./prompts/build";
 import { previewFor } from "./streaming";
+import { resizeImage } from "./imageResize";
 import { createTools } from "./tools";
 import { trackWorkspace, type TrackedWorkspace } from "./tracked";
 import type { Prepared } from "./attachments";
@@ -170,7 +171,7 @@ export async function sendMessage(req: SendRequest): Promise<void> {
   live = {
     turnId: turn.id, projectId: req.projectId, model, tracked, controller: null,
     system: res.systemPrompt({ mode: "chat", entry: req.ws.entry(), language: req.language, rounds: settings.maxRounds, messages: req.problems.map((p) => p.message), custom: settings.customInstructions }),
-    tools: createTools({ ws: tracked.ws, services: req.services, skills: res.SKILLS, finish: false }),
+    tools: createTools({ ws: tracked.ws, services: req.services, skills: res.SKILLS, finish: false, caps: { images: !!profile?.acceptsImages }, resize: resizeImage }),
   };
   setChat({ live: turn.id });
   setChatHandle({

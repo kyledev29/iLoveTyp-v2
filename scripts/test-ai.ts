@@ -73,6 +73,10 @@ function fakeWs(initial: Record<string, string>, opts: { binary?: string[] } = {
     files: () => [...[...store].map(([path, t]) => ({ path, size: t.length, text: true })), ...(opts.binary ?? []).map((path) => ({ path, size: 10, text: false }))],
     readText: (p) => store.get(p) ?? null,
     writeText: async (p, t) => { writes.push(p); store.set(p, t); },
+    dirs: () => [],
+    readData: (p) => store.get(p) ?? null,
+    writeData: async (p, d) => { if (typeof d !== "string") throw new Error("binary"); writes.push(p); store.set(p, d); },
+    createDir: async () => {},
     remove: async (p) => { store.delete(p); },
     compile: async (): Promise<CompileReport> => {
       const problems: Problem[] = [];
@@ -91,7 +95,7 @@ console.log("tools");
   const { ws, store } = fakeWs({ "main.typ": "= Title\nHello #foo\nHello #foo again\n= End\n", "big.typ": Array.from({ length: 500 }, (_, i) => `line ${i + 1}`).join("\n") }, { binary: ["logo.png"] });
   const tools = createTools({ ws, services, skills });
   eq("cleanPath", [cleanPath("./a/b.typ"), cleanPath("/a.typ"), cleanPath("../x"), cleanPath("a//b"), cleanPath("a\\b"), cleanPath("  ")], ["a/b.typ", "a.typ", null, null, null, null]);
-  ok("list_files shows entry, lines, binary", (await call(tools, "list_files", {})).includes("Entry file: main.typ") && (await call(tools, "list_files", {})).includes("logo.png  (10 bytes, binary)"));
+  ok("list_files shows entry, lines, binary", (await call(tools, "list_files", {})).includes("Entry file: main.typ") && (await call(tools, "list_files", {})).includes("logo.png  (10 B, binary)"));
   const r = await call(tools, "read_file", { path: "main.typ" });
   ok("read_file numbers lines with a tab", r.includes("\n2\tHello #foo"), r);
   const big = await call(tools, "read_file", { path: "big.typ" });

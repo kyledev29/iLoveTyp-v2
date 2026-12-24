@@ -8,8 +8,14 @@ const BIG_RESULT = 400, BIG_INPUT = 600;
 export const sizeOf = (m: ModelMessage[]) => JSON.stringify(m).length;
 
 /** A copy of the conversation for storage: pictures and files become short notes (the bytes are not worth keeping). */
+const isMedia = (p: { type: string }) => p.type === "file" || p.type === "image" || p.type === "image-data" || p.type === "file-data" || p.type === "media";
+function dropToolMedia(m: ModelMessage): ModelMessage {
+  if (m.role !== "tool") return m;
+  return { ...m, content: m.content.map((p) => (p.type === "tool-result" && p.output.type === "content" ? { ...p, output: { ...p.output, value: p.output.value.map((v) => (isMedia(v) ? { type: "text" as const, text: "[picture omitted]" } : v)) } } : p)) } as ModelMessage;
+}
+
 export function dropBinary(messages: ModelMessage[]): ModelMessage[] {
-  return messages.map((m) => (m.role === "user" && Array.isArray(m.content) ? stripUser({ ...m, content: m.content.map((p) => (p.type === "image" || p.type === "file" ? { type: "text" as const, text: "[attachment omitted]" } : p)) } as ModelMessage, false) : m));
+  return messages.map((m) => (m.role === "tool" ? dropToolMedia(m) : m)).map((m) => (m.role === "user" && Array.isArray(m.content) ? stripUser({ ...m, content: m.content.map((p) => (p.type === "image" || p.type === "file" ? { type: "text" as const, text: "[attachment omitted]" } : p)) } as ModelMessage, false) : m));
 }
 
 /** Older turns do not need the project snapshot that was attached to their user message (it is stale), nor their pictures. */

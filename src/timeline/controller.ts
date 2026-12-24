@@ -164,6 +164,12 @@ export class Timeline {
   setPinned(id: string, pinned: boolean) { return this.update(id, { pinned }); }
   rename(id: string, name: string) { return this.update(id, { name: name.trim().slice(0, 80) }); }
 
+  /** One file of a snapshot (for the AI's read-only view of the history). */
+  async readFile(id: string, path: string): Promise<FileData | undefined> {
+    const hash = this.node(id)?.manifest[path];
+    return hash ? this.storage.getBlob(this.projectId, hash) : undefined;
+  }
+
   /** Forgets this project's history (the project was deleted). */
   destroy() { return this.enqueue(() => this.storage.deleteProject(this.projectId)); }
 }

@@ -1,4 +1,4 @@
-import { cleanPath } from "./tools";
+import { parseVPath } from "./history";
 
 export interface Preview { path: string; text: string }
 
@@ -12,7 +12,8 @@ const completeLines = (s: string) => s.slice(0, s.lastIndexOf("\n") + 1);
 export function previewFor(name: string, partial: unknown, base: (path: string) => string | null): Preview | null {
   if (!partial || typeof partial !== "object") return null;
   const a = partial as Record<string, unknown>;
-  const path = typeof a.path === "string" ? cleanPath(a.path) : null;
+  const v = typeof a.path === "string" ? parseVPath(a.path) : null;
+  const path = v && "kind" in v && v.kind === "main" && v.path ? v.path : null; // only the project can be written
   if (!path) return null;
 
   if (name === "write_file") {

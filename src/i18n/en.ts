@@ -119,6 +119,7 @@ export const en = {
       "too-large": "{name} is too large (limit {detail}).",
       unreadable: "{name} could not be read.",
     },
+    change: { created: "new", deleted: "deleted", binary: "changed" },
     fixOne: "Fix with AI", fixAll: "Fix all with AI",
     running: "Fixing… round {round} of {max}", done: "Done", gaveUp: "Could not fully fix this", stopped: "Stopped",
     limit: "Used {n} rounds and not finished yet. Continue?",
@@ -135,6 +136,7 @@ export const en = {
     tool: {
       list_files: "List files", read_file: "Read {path}", edit_file: "Edit {path}", write_file: "Write {path}", search: "Search “{query}”", compile: "Compile",
       search_packages: "Search packages “{query}”", read_package_readme: "Read the README of {name}", read_skill: "Read skill {name}", finish_task: "Finish",
+      list_fonts: "List fonts", create_dir: "Create folder {path}", delete_path: "Delete {path}", move_path: "Move {from} → {to}", copy_path: "Copy {from} → {to}", view_file: "View {path}", diff_files: "Compare {a} and {b}",
     },
   },
   settings: {

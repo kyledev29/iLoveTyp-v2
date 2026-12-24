@@ -8,6 +8,7 @@ import { activeProfile, getAiSettings, isConfigured } from "./settings";
 import { handoffAfter, handoffBefore } from "../timeline/handoff";
 import { acquire, currentOwner, release } from "./lock";
 import { getRun, patchRun, reduceSteps, replaceRun, setHandle, type RunView } from "./store";
+import { resizeImage } from "./imageResize";
 import { createTools } from "./tools";
 import { trackWorkspace, type TrackedWorkspace } from "./tracked";
 import type { AgentEvent, AgentServices, AgentWorkspace, MissingPkg, Problem } from "./types";
@@ -65,7 +66,7 @@ export async function startFix(req: FixRequest): Promise<void> {
 
   const tracked = trackWorkspace(req.ws);
   const system = systemPrompt({ mode: "debug", entry: req.ws.entry(), language: req.language, rounds: settings.maxRounds, messages: req.problems.map((p) => p.message) });
-  const tools = createTools({ ws: tracked.ws, services: req.services, skills: SKILLS });
+  const tools = createTools({ ws: tracked.ws, services: req.services, skills: SKILLS, caps: { images: !!profile.acceptsImages }, resize: resizeImage });
   const mine: Session = { history: [], tracked, model, system, tools, controller: null };
   session = mine;
   setHandle({

@@ -91,3 +91,19 @@ your edits just before the AI starts, what the AI did (with its one-line summary
 Snapshots form a tree. *Go back to this point* only moves the "You are here" marker (your unsaved edits are snapshotted first), and editing from there starts a new branch.
 Snapshots are complete and stored by content (identical files are stored once) in IndexedDB; the number of snapshots and the size kept are set in Settings → Storage. Pinned or named snapshots are never deleted. The history is deleted with the project and is not part of exports or backups.
 Code: `src/timeline/`; tests: `npm run test:timeline`.
+
+## What the AI can do with files
+
+The assistant works in the project (`/workspace`; plain relative paths mean the same) and can create, edit, move, copy and delete files and folders, text or binary (`write_file`, `edit_file`, `create_dir`, `move_path`, `copy_path`, `delete_path`). Everything it changes is listed with the turn and can be undone; the timeline also has a snapshot from just before it started.
+It can look at pictures (`view_file`, only for a model marked as able to see pictures in Settings → AI; big pictures are scaled down first), read PDF and Word files as text, and list the installed fonts (`list_fonts`).
+
+The history is a second, read-only part of its file system that you never see in the file tree:
+
+```
+/workspace          the project (writable)
+/workspace-<id>     a complete copy of the project at one snapshot (read-only)
+/timeline.json      the map: the tree of snapshots, who made each, what it did, which files changed
+```
+
+The ids mean nothing by themselves, so the tools refuse to open a snapshot until `/timeline.json` has been read in that run. From a snapshot the assistant can read, search, `diff_files` and `copy_path` (to bring an old file back); nothing in it can be changed.
+Code: `src/ai/tools.ts`, `src/ai/history.ts`; tests: `npm run test:fs`.

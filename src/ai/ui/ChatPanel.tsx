@@ -8,6 +8,7 @@ import { useAiOwner } from "../lock";
 import { applyMention, findMentions, mentionQuery, suggestPaths } from "../mentions";
 import { activeProfile, isConfigured, setActiveProfile, useAiSettings } from "../settings";
 import type { AgentServices, AgentWorkspace, MissingPkg, Problem } from "../types";
+import { ChangeStat } from "./ChangeStat";
 import { Md } from "./Md";
 import { stepPath, toolLabel } from "./labels";
 
@@ -127,7 +128,7 @@ function TurnView({ turn, last, live, onOpenFile, onSettings }: { turn: Turn; la
                   {turn.changes.map((c) => (
                     <li key={c.path} className="flex items-center gap-2">
                       <button onClick={() => !c.deleted && onOpenFile(c.path)} className="min-w-0 flex-1 truncate text-left font-mono hover:text-accent" title={t("ai.chat.openFile", { path: c.path })}>{c.path}</button>
-                      <span className="shrink-0 text-emerald-600">+{c.added}</span><span className="shrink-0 text-danger">−{c.removed}</span>
+                      <ChangeStat change={c} />
                     </li>
                   ))}
                 </ul>

@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Loader2, Square, Undo2, X, XCircle } from 
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui";
 import { continueRun, dismissRun, revertRun, stopRun, type RunView } from "../store";
+import { ChangeStat } from "./ChangeStat";
 import { toolLabel } from "./labels";
 
 export function AgentRunCard({ run, onSettings }: { run: RunView; onSettings: () => void }) {
@@ -46,7 +47,7 @@ export function AgentRunCard({ run, onSettings }: { run: RunView; onSettings: ()
                 <ul className="space-y-0.5 text-xs">
                   {run.changes.map((c) => (
                     <li key={c.path} className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate font-mono">{c.path}</span>
-                      <span className="shrink-0 text-emerald-600">+{c.added}</span><span className="shrink-0 text-danger">−{c.removed}</span></li>
+                      <ChangeStat change={c} /></li>
                   ))}
                 </ul>
                 <button onClick={() => void revertRun()} className="mt-2 inline-flex items-center gap-1 text-xs text-muted hover:text-fg"><Undo2 size={13} />{t("ai.undo")}</button>

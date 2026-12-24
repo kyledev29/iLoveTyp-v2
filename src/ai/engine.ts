@@ -93,7 +93,8 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunOutput> {
           onEvent({ type: "tool-call", id: part.toolCallId, name: part.toolName, input: part.input });
           break;
         case "tool-result": {
-          const out = typeof part.output === "string" ? part.output : JSON.stringify(part.output);
+          const o = part.output as { summary?: unknown } | string;
+          const out = typeof o === "string" ? o : typeof o?.summary === "string" ? o.summary : JSON.stringify(o); // a picture result carries its bytes: the user only needs the summary
           onEvent({ type: "tool-result", id: part.toolCallId, name: part.toolName, output: out, failed: isFailure(out) });
           break;
         }

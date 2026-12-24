@@ -4,6 +4,7 @@ import { gotoLine as cmGotoLine, openSearchPanel } from "@codemirror/search";
 import { ArrowLeft, Bug, Download, Eye, FolderTree, History, ListTree, Minus, Pencil, Pin, Play, Plus, Search, Sparkles, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { EditorSnapshot } from "../ai/types";
+import { createHistoryMount } from "../ai/history";
 import { Timeline } from "../timeline/controller";
 import { setHandoffHandler } from "../timeline/handoff";
 import { idbStorage } from "../timeline/idb";
@@ -682,6 +683,17 @@ export default function EditorPage({ id }: { id: string }) {
     files: () => [...contents.current].filter(([path]) => streamBase.current.get(path) !== null).map(([path, d]) => ({ path, size: typeof d === "string" ? d.length : d.byteLength, text: typeof d === "string" })),
     readText: (p) => { if (streamBase.current.has(p)) return streamBase.current.get(p)!; const d = contents.current.get(p); return typeof d === "string" ? d : null; },
     writeText: writeForAgent,
+    dirs: () => dirsRef.current,
+    readData: (p) => { if (streamBase.current.has(p)) return streamBase.current.get(p)!; return contents.current.get(p) ?? null; },
+    writeData: async (p: string, d: FileData) => {
+      if (typeof d === "string") return writeForAgent(p, d);
+      const isNew = !contents.current.has(p);
+      await putFile(p, d);
+      if (isNew) await refreshTree();
+      scheduleRev();
+      scheduleCompile();
+    },
+    createDir: async (p) => { await createDir(id, p); await refreshTree(); },
     remove: (p) => remove(p),
     compile: compileForAgent,
     entry: () => mainRef.current,
@@ -713,14 +725,22 @@ export default function EditorPage({ id }: { id: string }) {
     },
   };
   // The run outlives renders, so it talks to the latest implementation through a stable object.
+  const dirsRef = useRef(dirs); dirsRef.current = dirs;
   const agentRef = useRef(agentImpl); agentRef.current = agentImpl;
   const agentWs = useMemo<AgentWorkspace>(() => ({
     files: () => agentRef.current.files(), readText: (p) => agentRef.current.readText(p), writeText: (p, x) => agentRef.current.writeText(p, x),
+    dirs: () => agentRef.current.dirs(), readData: (p) => agentRef.current.readData(p), writeData: (p, d) => agentRef.current.writeData(p, d), createDir: (p) => agentRef.current.createDir(p),
     remove: (p) => agentRef.current.remove(p), compile: () => agentRef.current.compile(), entry: () => agentRef.current.entry(), active: () => agentRef.current.active(),
     editor: () => agentRef.current.editor!(),
     stream: { begin: (p) => agentRef.current.stream!.begin(p), update: (p, t) => agentRef.current.stream!.update(p, t), end: (p) => agentRef.current.stream!.end(p) },
   }), []);
   const agentServices = useMemo<AgentServices>(() => ({
+    history: createHistoryMount({
+      nodes: () => timelineRef.current?.getState().nodes ?? [],
+      headId: () => timelineRef.current?.getState().headId ?? null,
+      dirty: () => timelineRef.current?.getState().dirty ?? false,
+      read: (nodeId, path) => timelineRef.current?.readFile(nodeId, path) ?? Promise.resolve(undefined),
+    }),
     searchPackages: async (q) => {
       await loadCatalog();
       return searchEntries(getCatalog().entries, q).slice(0, 8).map((e) => ({ name: e.name, version: e.version, description: e.description, template: e.kind === "template" }));

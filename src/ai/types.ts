@@ -1,3 +1,6 @@
+import type { FileData } from "../compiler/protocol";
+import type { HistoryMount } from "./history";
+
 /** What the agent needs from the editor. The Editor page implements it; tests use an in-memory copy. */
 export interface Problem { severity: "error" | "warning"; path: string; /** 1-based */ line: number; /** 1-based */ col: number; message: string }
 export interface MissingPkg { spec: string; reason: "offline" | "download-failed" | "not-installed" }
@@ -23,6 +26,14 @@ export interface AgentWorkspace {
   readText(path: string): string | null;
   /** Creates or replaces a text file. */
   writeText(path: string, text: string): Promise<void>;
+  /** Every folder of the project, empty ones included. */
+  dirs(): string[];
+  /** A file of any kind (text as a string, anything else as bytes); null when it does not exist. */
+  readData(path: string): FileData | null;
+  /** Creates or replaces a file of any kind. */
+  writeData(path: string, data: FileData): Promise<void>;
+  createDir(path: string): Promise<void>;
+  /** Deletes a file, or a folder with everything in it. */
   remove(path: string): Promise<void>;
   /** Compiles the project and resolves once the result is known. */
   compile(): Promise<CompileReport>;
@@ -37,6 +48,8 @@ export interface AgentWorkspace {
 
 export interface PackageHit { name: string; version: string; description: string; template: boolean }
 export interface AgentServices {
+  /** The project's history as a read-only folder (the hidden `.timeline` mount). Absent when there is none. */
+  history?: HistoryMount;
   searchPackages(query: string): Promise<PackageHit[]>;
   packageReadme(name: string, version?: string): Promise<string | null>;
 }
