@@ -105,7 +105,7 @@ export const en = {
   ai: {
     chat: {
       new: "New chat", newTitle: "Start a new conversation", placeholder: "Ask or request a change…", send: "Send", stop: "Stop",
-      attach: "Attach a file", model: "Model", effort: "Effort", effortHint: "Reasoning effort: higher thinks longer. Choose default if your server rejects the setting.", noModel: "Add an AI model to start chatting.", hint: "Enter sends · Shift+Enter adds a line · @ mentions a file",
+      attach: "Attach a file", model: "Model", effort: "Effort", effortHint: "Reasoning effort: higher thinks longer. Default leaves it to the provider.", noModel: "Add an AI model to start chatting.", hint: "Enter sends · Shift+Enter adds a line · @ mentions a file",
       emptyTitle: "Ask, or ask for a change",
       emptyText: "The assistant sees your files, the open file, your selection and the compile errors. It edits your project directly, and you can undo what it did.",
       s1: "Explain what this document does", s2: "Fix typos in the selected text", s3: "Add a title page and a table of contents",

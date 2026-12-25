@@ -10,7 +10,7 @@ export const PROVIDERS: { id: ProviderId; label: string; modelHint: string; need
 ];
 
 /** How hard the model thinks before it answers: the values of the AI SDK's `reasoning` option. */
-export const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "provider-default"] as const;
+export const EFFORTS = ["provider-default", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
 /** One way to reach a model. The user brings the key; it never leaves this browser except in requests to the provider. */
@@ -31,14 +31,14 @@ export interface AiSettings {
   activeId: string | null;
   /** Show the model's edits in the editor as they are written (otherwise each edit lands as one block). */
   streamEdits: boolean;
-  /** "none" keeps answers fast; "provider-default" sends nothing and leaves it to the provider. */
+  /** "provider-default" sends nothing and leaves it to the provider; "none" asks for the fastest answers. */
   effort: Effort;
   /** Extra rules the user wants the assistant to follow in every project. */
   customInstructions: string;
 }
 
 const KEY = "ilovetyp.ai";
-const DEFAULTS: AiSettings = { profiles: [], activeId: null, streamEdits: true, effort: "none", customInstructions: "" };
+const DEFAULTS: AiSettings = { profiles: [], activeId: null, streamEdits: true, effort: "provider-default", customInstructions: "" };
 
 function load(): AiSettings {
   try {
@@ -50,7 +50,7 @@ function load(): AiSettings {
       acceptsPdf: typeof p.acceptsPdf === "boolean" ? p.acceptsPdf : PROVIDERS.find((x) => x.id === p.provider)!.files,
     })) : [];
     const activeId = profiles.some((p) => p.id === raw.activeId) ? raw.activeId : profiles[0]?.id ?? null;
-    return { profiles, activeId, effort: EFFORTS.includes(raw.effort) ? raw.effort : "none", streamEdits: raw.streamEdits !== false, customInstructions: typeof raw.customInstructions === "string" ? raw.customInstructions.slice(0, 4000) : "" };
+    return { profiles, activeId, effort: EFFORTS.includes(raw.effort) ? raw.effort : "provider-default", streamEdits: raw.streamEdits !== false, customInstructions: typeof raw.customInstructions === "string" ? raw.customInstructions.slice(0, 4000) : "" };
   } catch { return DEFAULTS; }
 }
 

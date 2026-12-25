@@ -15,6 +15,7 @@ import { Md } from "./Md";
 import { stepPath, toolLabel } from "./labels";
 
 const MAX_FILES = 5;
+const EFFORT_LABELS: Record<Effort, string> = { "provider-default": "Default", none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
 
 interface Props {
   projectId: string;
@@ -253,7 +254,7 @@ function Composer({ projectId, ws, services, paths, problems, missing, language,
           )}
           {ai.profiles.length > 0 && (
             <select aria-label={t("ai.chat.effort")} title={t("ai.chat.effortHint")} value={ai.effort} onChange={(e) => setEffort(e.target.value as Effort)} className="min-w-0 rounded bg-transparent px-1 py-1 text-xs text-muted hover:bg-sunken">
-              {EFFORTS.map((v) => <option key={v} value={v}>{t("ai.chat.effort")}: {v === "provider-default" ? "default" : v}</option>)}
+              {EFFORTS.map((v) => <option key={v} value={v}>{EFFORT_LABELS[v]}</option>)}
             </select>
           )}
           <span className="flex-1" />
