@@ -8,7 +8,7 @@ import { AttachmentError, prepareAttachment, type AttachErrorCode } from "../att
 import { clearChat, continueChat, getChat, isChatRunning, sendChat, setChat, stopChat, undoLastTurn, useChat, type Pending, type Turn } from "../chatStore";
 import { useAiOwner } from "../lock";
 import { applyMention, findMentions, mentionQuery, suggestPaths } from "../mentions";
-import { activeProfile, isConfigured, setActiveProfile, useAiSettings } from "../settings";
+import { activeProfile, EFFORTS, isConfigured, setActiveProfile, setEffort, useAiSettings, type Effort } from "../settings";
 import type { AgentServices, AgentWorkspace, MissingPkg, Problem } from "../types";
 import { ChangeStat } from "./ChangeStat";
 import { Md } from "./Md";
@@ -249,6 +249,11 @@ function Composer({ projectId, ws, services, paths, problems, missing, language,
           {ai.profiles.length > 0 && (
             <select aria-label={t("ai.chat.model")} title={t("ai.chat.model")} value={ai.activeId ?? ""} onChange={(e) => setActiveProfile(e.target.value)} className="min-w-0 max-w-[9rem] truncate rounded bg-transparent px-1 py-1 text-xs text-muted hover:bg-sunken">
               {ai.profiles.map((p) => <option key={p.id} value={p.id}>{p.name || p.model}</option>)}
+            </select>
+          )}
+          {ai.profiles.length > 0 && (
+            <select aria-label={t("ai.chat.effort")} title={t("ai.chat.effortHint")} value={ai.effort} onChange={(e) => setEffort(e.target.value as Effort)} className="min-w-0 rounded bg-transparent px-1 py-1 text-xs text-muted hover:bg-sunken">
+              {EFFORTS.map((v) => <option key={v} value={v}>{t("ai.chat.effort")}: {v === "provider-default" ? "default" : v}</option>)}
             </select>
           )}
           <span className="flex-1" />
