@@ -134,8 +134,17 @@ export function createTools({ ws, services, skills, memory, widgets = false, fin
   const readTextSource = async (raw: string): Promise<{ text: string } | { error: string }> => {
     const r = await readSource(raw);
     if ("error" in r) return { error: `Error: ${r.error}` };
-    return typeof r.data === "string" ? { text: r.data } : { error: `Error: "${raw}" is a binary file. Use view_file for pictures, PDFs and Word documents.` };
+    if (typeof r.data === "string") return { text: r.data };
+    const e = extOf(raw.trim());
+    return e === "pdf" || e === "docx" ? documentText(raw.trim(), e, r.data) : { error: `Error: "${raw}" is a binary file. Use view_file for pictures.` };
   };
+  /** The text of a PDF or Word document, so that read_file can give any part of it. */
+  async function documentText(p: string, e: "pdf" | "docx", bytes: Uint8Array): Promise<{ text: string } | { error: string }> {
+    let text: string;
+    try { text = e === "pdf" ? await (await import("./pdfText")).pdfToText(bytes, 50) : await (await import("./attachments")).docxToText(bytes); }
+    catch { return { error: `Error: "${p}" could not be read as a ${e.toUpperCase()}.` }; }
+    return text.trim() ? { text } : { error: `Error: no text could be read from "${p}"${e === "pdf" ? " (it may be a scan)" : ""}.` };
+  }
 
   type Plan = { files: { rel: string; read: () => Promise<FileData | null> }[]; dirs: string[] };
   /** Every file (and empty folder) a copy or move of `v` involves. Reading is done later, one file at a time. */
@@ -221,7 +230,7 @@ export function createTools({ ws, services, skills, memory, widgets = false, fin
     }),
 
     read_file: tool({
-      description: `Read a text file. Lines are printed as \`<number><TAB><text>\`; the numbers are NOT part of the file. Long files are cut: use start_line/end_line to read more. Besides the project, ${INDEX} (the map of the history) and files of snapshots (/workspace-<id>/...) can be read.`,
+      description: `Read a text file, or the text of a PDF or Word document. Lines are printed as \`<number><TAB><text>\`; the numbers are NOT part of the file. Long files are cut: use start_line/end_line to read more. Besides the project, ${INDEX} (the map of the history) and files of snapshots (/workspace-<id>/...) can be read.`,
       inputSchema: z.object({
         path: z.string().describe("A project path such as main.typ, /timeline.json, or /workspace-<id>/main.typ"),
         start_line: z.number().int().min(1).optional(),
@@ -433,11 +442,9 @@ export function createTools({ ws, services, skills, memory, widgets = false, fin
           return { summary: `Picture ${p} (${kb(bytes.byteLength)}${note})`, mediaType: type, base64: toBase64(out) };
         }
         if (e === "pdf" || e === "docx") {
-          let text: string;
-          try { text = e === "pdf" ? await (await import("./pdfText")).pdfToText(bytes, 50) : await (await import("./attachments")).docxToText(bytes); }
-          catch { return `Error: "${p}" could not be read as a ${e.toUpperCase()}.`; }
-          if (!text.trim()) return `Error: no text could be read from "${p}"${e === "pdf" ? " (it may be a scan)" : ""}.`;
-          return text.length > MAX_DOC_CHARS ? text.slice(0, MAX_DOC_CHARS) + "\n…(cut)" : text;
+          const doc = await documentText(p, e, bytes);
+          if ("error" in doc) return doc.error;
+          return doc.text.length > MAX_DOC_CHARS ? doc.text.slice(0, MAX_DOC_CHARS) + "\n…(cut: use read_file with start_line)" : doc.text;
         }
         return `Error: "${p}" is a ${e || "binary"} file; only pictures, PDFs and Word documents can be viewed.`;
       }),

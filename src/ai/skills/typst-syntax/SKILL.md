@@ -9,7 +9,6 @@ license: MIT
 metadata:
   author: iLoveTyp
   version: "1.0.0"
-  auto-load: "debug,generate,chat"
 ---
 
 # Typst Authoring

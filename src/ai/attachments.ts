@@ -14,6 +14,8 @@ export interface InputFile { name: string; bytes: Uint8Array; type?: string }
 export interface Prepared {
   name: string;
   kind: AttachKind;
+  /** The original file, saved into the project. */
+  bytes: Uint8Array;
   /** The file itself, for a model that accepts it. */
   native?: { type: "file"; data: Uint8Array; mediaType: string; filename: string };
   /** The file as text, put into the message. */
@@ -63,17 +65,17 @@ export async function prepareAttachment(file: InputFile, caps: Caps): Promise<Pr
   if (e in IMAGE_TYPES) {
     if (!caps.images) throw new AttachmentError("image-unsupported", name);
     if (bytes.length > LIMITS.imageBytes) throw new AttachmentError("too-large", name, `${LIMITS.imageBytes / 1_000_000} MB`);
-    return { name, kind: "image", native: { type: "file", data: bytes, mediaType: IMAGE_TYPES[e], filename: name } };
+    return { name, bytes, kind: "image", native: { type: "file", data: bytes, mediaType: IMAGE_TYPES[e], filename: name } };
   }
 
   if (e === "pdf") {
     if (bytes.length > LIMITS.pdfBytes) throw new AttachmentError("too-large", name, `${LIMITS.pdfBytes / 1_000_000} MB`);
-    if (caps.pdf) return { name, kind: "pdf", native: { type: "file", data: bytes, mediaType: "application/pdf", filename: name } };
+    if (caps.pdf) return { name, bytes, kind: "pdf", native: { type: "file", data: bytes, mediaType: "application/pdf", filename: name } };
     let text: string;
     try { text = await (await import("./pdfText")).pdfToText(bytes, LIMITS.pdfPages); }
     catch { throw new AttachmentError("unreadable", name); }
     if (!text.trim()) throw new AttachmentError("pdf-empty", name); // a scan: there is no text layer to read
-    return { name, kind: "pdf", ...cut(text) };
+    return { name, bytes, kind: "pdf", ...cut(text) };
   }
 
   if (e === "docx") {
@@ -81,11 +83,11 @@ export async function prepareAttachment(file: InputFile, caps: Caps): Promise<Pr
     let text: string;
     try { text = await docxToText(bytes); } catch { throw new AttachmentError("unreadable", name); }
     if (!text.trim()) throw new AttachmentError("unreadable", name);
-    return { name, kind: "docx", ...cut(text) };
+    return { name, bytes, kind: "docx", ...cut(text) };
   }
 
   if (bytes.length > LIMITS.textBytes) throw new AttachmentError("too-large", name, `${LIMITS.textBytes / 1_000_000} MB`);
   const text = decodeText(bytes);
   if (text === null) throw new AttachmentError("unsupported", name);
-  return { name, kind: "text", ...cut(text) };
+  return { name, bytes, kind: "text", ...cut(text) };
 }

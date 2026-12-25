@@ -1,44 +1,14 @@
-import { splitLines } from "./tools";
 import type { AgentWorkspace, MissingPkg, Problem } from "./types";
 
 /** What "Fix with AI" was pressed for. */
 export type FixScope = { kind: "one"; problem: Problem } | { kind: "all" } | { kind: "missing"; pkg: MissingPkg };
 
-const FULL_FILE_MAX_LINES = 150, FULL_FILE_MAX_CHARS = 9_000, WINDOW = 12, TOTAL_FILE_CHARS = 30_000, MAX_LISTED = 25;
+const MAX_LISTED = 10, MAX_OTHERS = 5;
 const key = (p: Problem) => `${p.severity}|${p.path}|${p.line}|${p.col}|${p.message}`;
 
-const num = (lines: string[], from: number) => lines.map((l, i) => `${from + i}\t${l}`).join("\n");
-
-/** Source for the files that have problems: the whole file when it is small, otherwise a window around each problem. */
-function sources(ws: AgentWorkspace, problems: Problem[]): string {
-  const byFile = new Map<string, Problem[]>();
-  for (const p of problems) (byFile.get(p.path) ?? byFile.set(p.path, []).get(p.path)!).push(p);
-  let budget = TOTAL_FILE_CHARS;
-  const out: string[] = [];
-  for (const [path, list] of byFile) {
-    const text = ws.readText(path);
-    if (text === null || budget <= 0) continue;
-    const lines = splitLines(text);
-    let body: string, note: string;
-    if (lines.length <= FULL_FILE_MAX_LINES && text.length <= FULL_FILE_MAX_CHARS) {
-      body = num(lines, 1); note = `all ${lines.length} lines`;
-    } else {
-      const ranges: [number, number][] = [];
-      for (const p of [...list].sort((a, b) => a.line - b.line)) {
-        const from = Math.max(1, p.line - WINDOW), to = Math.min(lines.length, p.line + WINDOW), last = ranges.at(-1);
-        if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to); else ranges.push([from, to]);
-      }
-      body = ranges.map(([f, t]) => num(lines.slice(f - 1, t), f)).join("\n…\n"); note = `excerpts of ${lines.length} lines`;
-    }
-    body = body.slice(0, budget); budget -= body.length;
-    out.push(`<file path="${path}" ${note}>\n${body}\n</file>`);
-  }
-  return out.join("\n");
-}
-
 /**
- * The first user message of a Debug run. It carries what the model needs to start fixing without a tool call:
- * where the problems are and the source around them. Everything else it can fetch with tools.
+ * The first user message of a Debug run: where the problems are, each with its offending line.
+ * The model reads the surrounding source and the rest of the project with its tools.
  */
 export function buildDebugMessage(ws: AgentWorkspace, problems: Problem[], missing: MissingPkg[], scope: FixScope): string {
   const seen = new Set<string>();
@@ -58,18 +28,17 @@ export function buildDebugMessage(ws: AgentWorkspace, problems: Problem[], missi
   }
 
   const fmt = (p: Problem, i: number) => `[${i + 1}] ${p.severity} ${p.path}:${p.line}:${p.col} ${p.message}`;
-  const parts: string[] = [intro];
-  parts.push(`<project entry="${ws.entry()}" active="${ws.active()}">\n${ws.files().sort((a, b) => a.path.localeCompare(b.path)).map((f) => {
-    const t = f.text ? ws.readText(f.path) : null;
-    return `${f.path} (${t !== null ? `${splitLines(t).length} lines` : "binary"})`;
-  }).join("\n")}\n</project>`);
-  if (focus.length) parts.push(`<problems count="${focus.length}">\n${focus.slice(0, MAX_LISTED).map(fmt).join("\n")}${focus.length > MAX_LISTED ? `\n… and ${focus.length - MAX_LISTED} more (compile shows them)` : ""}\n</problems>`);
+  const withLine = (p: Problem, i: number) => {
+    const src = ws.readText(p.path)?.split("\n")[p.line - 1];
+    return src === undefined ? fmt(p, i) : `${fmt(p, i)}\n    ${p.line} | ${src.slice(0, 160)}`;
+  };
+  const more = (n: number) => (n > 0 ? `\n… and ${n} more (compile shows them)` : "");
+  const parts: string[] = [intro, `<project entry="${ws.entry()}" active="${ws.active()}" files="${ws.files().length}"/>`];
+  if (focus.length) parts.push(`<problems count="${focus.length}">\n${focus.slice(0, MAX_LISTED).map(withLine).join("\n")}${more(focus.length - MAX_LISTED)}\n</problems>`);
   if (missing.length) parts.push(`<missing_packages>\n${missing.map((m) => `${m.spec} — ${m.reason}`).join("\n")}\n</missing_packages>`);
-  if (others.length) parts.push(`<other_problems>\n${others.slice(0, MAX_LISTED).map(fmt).join("\n")}\n</other_problems>`);
-  const src = sources(ws, scope.kind === "missing" ? [] : focus);
-  if (src) parts.push(`<source>\n${src}\n</source>`);
+  if (others.length) parts.push(`<other_problems>\n${others.slice(0, MAX_OTHERS).map(fmt).join("\n")}${more(others.length - MAX_OTHERS)}\n</other_problems>`);
   if (scope.kind === "missing") {
-    const imports = ws.files().filter((f) => f.text).flatMap((f) => (ws.readText(f.path) ?? "").split("\n").map((l, i) => ({ path: f.path, line: i + 1, text: l })).filter((x) => x.text.includes(scope.pkg.spec.replace(/^@/, "@"))));
+    const imports = ws.files().filter((f) => f.text).flatMap((f) => (ws.readText(f.path) ?? "").split("\n").map((l, i) => ({ path: f.path, line: i + 1, text: l })).filter((x) => x.text.includes(scope.pkg.spec)));
     if (imports.length) parts.push(`<import_sites>\n${imports.slice(0, 10).map((x) => `${x.path}:${x.line}: ${x.text.trim().slice(0, 160)}`).join("\n")}\n</import_sites>`);
   }
   return parts.join("\n\n");

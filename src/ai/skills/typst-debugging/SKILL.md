@@ -9,7 +9,6 @@ license: MIT
 metadata:
   author: iLoveTyp
   version: "1.0.0"
-  auto-load: "debug"
 ---
 
 # Fixing Typst compile errors
@@ -17,7 +16,7 @@ metadata:
 ## Method
 
 1. **Read the diagnostics**, not your assumptions. Each has file, line, column and a message. Work on the **first error in document order** first: one syntax mistake (an unclosed `[` or `$`) can produce many later errors, and a failing `#import` can produce many "unknown variable" errors.
-2. **Look at the code around the reported position** (the excerpt you were given, or `read_file`). The real cause is often **above** the reported line (an unclosed delimiter, a missing `#let`, an earlier `$`).
+2. **Look at the code around the reported position** (`read_file` with `start_line`/`end_line`). The real cause is often **above** the reported line (an unclosed delimiter, a missing `#let`, an earlier `$`).
 3. **Make the smallest edit** that fixes the cause (`edit_file`). Do not rewrite or reformat unrelated parts, do not delete the user's content to silence an error, and keep their language and wording.
 4. **Run `compile`** after your edits and read the new diagnostics. Repeat until there are no errors or you must stop.
 5. Warnings are optional: fix them only when asked, or when trivial and safe. Never trade an error for a different error.

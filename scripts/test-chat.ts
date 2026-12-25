@@ -9,9 +9,11 @@ const mem = new Map<string, string>();
 import { applyMention, findMentions, mentionQuery, suggestPaths } from "../src/ai/mentions.ts";
 import { changeRange } from "../src/ai/diff.ts";
 import { previewFor } from "../src/ai/streaming.ts";
-import { compactHistory, dropBinary, sizeOf } from "../src/ai/compact.ts";
+import { compactHistory, dropBinary, sizeOf, slimHistory } from "../src/ai/compact.ts";
 import { buildChatMessage } from "../src/ai/chatContext.ts";
 import { AttachmentError, docxToText, prepareAttachment } from "../src/ai/attachments.ts";
+import { saveChatFiles } from "../src/ai/chatFiles.ts";
+import { createTools } from "../src/ai/tools.ts";
 import { runAgent } from "../src/ai/engine.ts";
 import { createTools } from "../src/ai/tools.ts";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -89,6 +91,11 @@ console.log("compactHistory");
   const tiny = compactHistory(msgs, { maxChars: 9000 });
   ok("still too big: the oldest turns are dropped, with a note", tiny.length < msgs.length && String((tiny[0] as any).content).includes("left out") && tiny[1].role === "user", tiny.map((m) => m.role));
   eq("a single huge turn is kept", compactHistory(turn(0), { maxChars: 10 }).length, 4);
+  const slim = slimHistory(msgs);
+  ok("every finished turn is slimmed, even under budget", !JSON.stringify(slim).includes("xxxx") && !JSON.stringify(slim).includes("rrrr") && JSON.stringify(slim).includes(`"path":"a"`));
+  eq("a resumed turn keeps what it read", slimHistory(msgs, 1).slice(-4), msgs.slice(-4));
+  const withFile: ModelMessage[] = [u("<context>\nsnap\n</context>\n\n<attachments>\nnotes\n</attachments>\n\nq")];
+  eq("attachments survive slimming", slimHistory(withFile)[0].content, "<attachments>\nnotes\n</attachments>\n\nq");
   const withImg: ModelMessage[] = [{ role: "user", content: [{ type: "text", text: "hi" }, { type: "image", image: new Uint8Array(5000), mediaType: "image/png" }] }];
   eq("dropBinary keeps text, notes the rest", dropBinary(withImg)[0].content, [{ type: "text", text: "hi" }, { type: "text", text: "[attachment omitted]" }]);
 }
@@ -126,15 +133,14 @@ console.log("buildChatMessage");
   const { ws } = fakeWs({ "main.typ": "= A\nHello world\n= B\n", "ch.typ": "x" });
   const m = buildChatMessage({ ws, problems: [], missing: [], mentions: [], attachments: [], text: "Make it bold" });
   ok("snapshot, then the user's words", m.startsWith("<context>") && m.endsWith("</context>\n\nMake it bold"));
-  ok("project, cursor, selection and the small active file in full", m.includes('<project entry="main.typ" active="main.typ">') && m.includes('<cursor line="2"/>') && m.includes('<selection lines="2-2">\nHello\n</selection>') && m.includes("2\tHello world"), m);
+  ok("pointers: project, cursor and selection, no file contents", m.includes('<project entry="main.typ" active="main.typ" files="2"/>') && m.includes('cursor_line="2"') && m.includes('<selection lines="2-2">\nHello\n</selection>') && !m.includes("Hello world"), m);
   ok("compile ok", m.includes('<compile status="ok"/>'));
   const big = Array.from({ length: 800 }, (_, i) => (i % 100 === 0 ? `= Heading ${i}` : `text line ${i}`)).join("\n");
   const { ws: ws2 } = fakeWs({ "main.typ": big });
   ws2.editor = () => ({ path: "main.typ", cursorLine: 400, selection: "", selectionLines: null });
   const m2 = buildChatMessage({ ws: ws2, problems: [{ severity: "error", path: "main.typ", line: 5, col: 1, message: "boom" }], missing: [{ spec: "@preview/x:1.0.0", reason: "offline" }], mentions: [{ path: "ch.typ", text: "a\nb" }], attachments: [{ name: "n.txt", text: "notes", truncated: true }], text: "q" });
-  ok("big file: outline and a window, not the whole file", m2.includes("<outline>") && m2.includes("1: = Heading 0") && m2.includes("<around_cursor of=\"800 lines\">") && m2.includes("360\t") && m2.includes("440\t") && !m2.includes("\ntext line 100\n") === false || m2.length < 9000, m2.length);
-  ok("window is small", m2.length < 9000 && !m2.includes("700\t"), m2.length);
-  ok("errors, missing packages, mentions, attachments", m2.includes('<compile status="failed" errors="1">') && m2.includes("missing package @preview/x:1.0.0: offline") && m2.includes('<file path="ch.typ">') && m2.includes('<attachment name="n.txt" truncated="true">'));
+  ok("big file: nothing of its text is sent", m2.length < 1000 && !m2.includes("text line") && m2.includes('lines="800"'), m2);
+  ok("errors, missing packages, mentions, attachments", m2.includes('<compile status="failed" errors="1">') && m2.includes("missing package @preview/x:1.0.0: offline") && m2.includes("ch.typ (2 lines)") && m2.includes('<attachment name="n.txt" truncated="true">'));
   const { ws: ws3 } = fakeWs({ "a.typ": "x" }); ws3.editor = undefined;
   ok("works without an editor", !buildChatMessage({ ws: ws3, problems: [], missing: [], mentions: [], attachments: [], text: "q" }).includes("<editor"));
 }
@@ -165,6 +171,9 @@ console.log("attachments");
   const docx = new Uint8Array(await (await zw.close()).arrayBuffer());
   eq("docx text", await docxToText(docx), "Hello & welcome\nLine\ttwo é");
   eq("docx through prepareAttachment", (await prepareAttachment({ name: "r.docx", bytes: docx }, { images: false, pdf: false })).kind, "docx");
+  const d = fakeWs({}); d.ws.readData = () => docx;
+  const read = String(await (createTools({ ws: d.ws, services, skills: [] }).read_file as any).execute({ path: "chat/r.docx", start_line: 2 }, { toolCallId: "t", messages: [] }));
+  ok("read_file gives any part of an uploaded Word file", read.includes("2\tLine\ttwo é") && !read.includes("Hello"), read);
   eq("broken docx", await fails({ name: "r.docx", bytes: enc("nope") }), "unreadable");
 }
 
@@ -242,7 +251,7 @@ const langs = { language: "English", resources };
   ok("edit: the editor saw previews that grew, then one commit, then end", b.updates.length > 0 && b.log.includes("begin:main.typ") && b.log.includes("write:main.typ") && b.log.at(-1) !== "write:main.typ" || b.log.includes("end:main.typ"), b.log);
   ok("edit: previews grow towards the final text", b.updates.length >= 3 && b.updates.every((u) => u.startsWith("= A\n")) && b.updates.at(-1) === "= A\nHello brave new world\nSecond line\n" && b.updates.every((u, i, a) => i === 0 || u.length >= a[i - 1].length), b.updates);
   eq("edit: the change is recorded", t1.changes, [{ path: "main.typ", created: false, deleted: false, added: 2, removed: 1 }]);
-  ok("edit: the mentioned file went into the context", String((st.history.find((m: any) => m.role === "user" && String(m.content).includes("Rewrite the greeting")) as any).content).includes('<file path="main.typ">'));
+  ok("edit: the mentioned file went into the context", String((st.history.find((m: any) => m.role === "user" && String(m.content).includes("Rewrite the greeting")) as any).content).includes("main.typ (2 lines)"));
 
   await undoLastTurn();
   st = getChat();
@@ -290,11 +299,24 @@ const langs = { language: "English", resources };
   release("debug");
   eq("ignored while a Debug run owns the project", getChat().turns.length, before);
   const g = fakeWs({ "main.typ": "x\n" });
+  g.ws.writeData = async (p, d) => { g.store.set(p, d as string); }; // this one takes binary files too
+  g.ws.readText = (p) => { const v: unknown = g.store.get(p); return typeof v === "string" ? v : null; };
   await sendMessage({ projectId: "p1", ws: g.ws, services, text: "Use these", mentions: [], problems: [], missing: [], ...langs, model: scripted([{ text: "ok" }]),
-    files: [{ name: "notes.txt", kind: "text", text: "ALPHA" }, { name: "pic.png", kind: "image", native: { type: "file", data: new Uint8Array(3), mediaType: "image/png", filename: "pic.png" } }] });
+    files: [{ name: "notes.txt", kind: "text", bytes: new TextEncoder().encode("ALPHA"), text: "ALPHA" }, { name: "pic.png", kind: "image", bytes: new Uint8Array(3), native: { type: "file", data: new Uint8Array(3), mediaType: "image/png", filename: "pic.png" } }] });
   const userMsg = getChat().history.find((m: any) => m.role === "user" && JSON.stringify(m.content).includes("Use these")) as any;
-  ok("text attachments are in the context, images travel as parts", Array.isArray(userMsg.content) && userMsg.content[0].text.includes('<attachment name="notes.txt">') && userMsg.content[1].type === "file" && userMsg.content[1].mediaType === "image/png");
+  ok("uploads are named, not inlined; images also travel as parts", Array.isArray(userMsg.content) && userMsg.content[0].text.includes("<chat_files>\nchat/notes.txt (") && !userMsg.content[0].text.includes("<attachment ") && userMsg.content[1].type === "file" && userMsg.content[1].mediaType === "image/png", userMsg.content);
   eq("the turn lists its attachments", getChat().turns.at(-1)!.attachments, [{ name: "notes.txt", kind: "text" }, { name: "pic.png", kind: "image" }]);
+  eq("uploads are saved into chat/", [g.store.get("chat/notes.txt"), (g.store.get("chat/pic.png") as unknown as Uint8Array).length], ["ALPHA", 3]);
+  await undoLastTurn();
+  ok("undo keeps what the user uploaded", g.store.has("chat/notes.txt"));
+  const note = (text: string) => ({ name: "notes.txt", kind: "text" as const, bytes: new TextEncoder().encode(text), text });
+  const again = await saveChatFiles(g.ws, [note("ALPHA"), note("BETA"), { ...note("x"), name: "../.a/b.txt" }]);
+  eq("same file reused, a different one numbered, unsafe names cleaned", again.saved.map((x) => x.path), ["chat/notes.txt", "chat/notes-2.txt", "chat/_.a_b.txt"]);
+  const full = fakeWs({}); full.ws.writeData = async () => { throw new Error("quota"); };
+  eq("a file that cannot be saved is handed back", (await saveChatFiles(full.ws, [note("A")])).unsaved.length, 1);
+  await sendMessage({ projectId: "p1", ws: g.ws, services, text: "And again", files: [], mentions: [], problems: [], missing: [], ...langs, model: scripted([{ text: "ok" }]) });
+  const later = JSON.stringify(getChat().history);
+  ok("a later turn still knows the paths, without the bytes", later.includes("chat/pic.png") && later.includes("[attachment omitted]") && !later.includes('"mediaType":"image/png"'), later);
 
   // 7. the timeline is told where work changes hands
   {

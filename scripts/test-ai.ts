@@ -42,8 +42,8 @@ const syntax = skills.find((s) => s.name === "typst-syntax")!;
 eq("syntax references", Object.keys(syntax.refs).sort(), ["references/layout.md", "references/math.md", "references/scripting.md"]);
 eq("syntax license/metadata", [syntax.license, syntax.metadata.author, syntax.metadata.version], ["MIT", "iLoveTyp", "1.0.0"]);
 ok("every reference named in SKILL.md exists", [...syntax.body.matchAll(/references\/[a-z]+\.md/g)].every((m) => m[0] in syntax.refs));
-eq("auto-load debug", autoSkills(skills, "debug").map((s) => s.name), ["typst-debugging", "typst-syntax"]);
-eq("auto-load chat: the syntax skill only", autoSkills(skills, "chat").map((s) => s.name), ["typst-syntax"]);
+eq("debug loads no skill by itself", autoSkills(skills, "debug").map((s) => s.name), []);
+eq("chat loads no skill by itself", autoSkills(skills, "chat").map((s) => s.name), []);
 const synthetic: Skill = { ...syntax, name: "x", autoModes: [], autoErrors: /unknown font/i };
 eq("auto-load by error text", autoSkills([synthetic], "chat", ["unknown font family: Arial"]).map((s) => s.name), ["x"]);
 ok("render includes reference list", renderSkill(syntax).includes("references/math.md"));
@@ -62,7 +62,7 @@ const sys = buildSystemPrompt(
 ok("placeholders are all filled", !/\{\{/.test(sys));
 ok("entry and language; no fixed round count", sys.includes("`main.typ`") && sys.includes("in Vietnamese") && !/at most \d+ rounds/.test(sys));
 ok("skill index lists both skills", sys.includes("- typst-debugging:") && sys.includes("- typst-syntax:"));
-ok("auto-loaded skills are embedded", sys.includes('<skill name="typst-syntax">') && sys.includes('<skill name="typst-debugging">'));
+ok("skill bodies are read on demand, not embedded", !sys.includes("<skill name="));
 ok("index text matches", skillIndex(skills).split("\n").length === skills.length);
 
 /* ---------- an in-memory workspace ---------- */
@@ -146,15 +146,15 @@ console.log("context");
   ];
   const all = buildDebugMessage(ws, probs, [], { kind: "all" });
   ok("all: problems deduplicated, listed once", (all.match(/unknown variable: foo/g) ?? []).length === 1, all);
-  ok("all: whole small file with line numbers", all.includes('<file path="main.typ" all 2 lines') && all.includes("2\t#foo"));
-  ok("all: project listing and warnings", all.includes('entry="main.typ"') && all.includes("other.typ (1 lines)") && all.includes("<other_problems>"));
+  ok("all: the offending line only, no file contents", all.includes("2 | #foo") && !all.includes("<source>") && !all.includes("= A"), all);
+  ok("all: file count instead of a listing, and warnings", all.includes('files="2"') && !all.includes("other.typ") && all.includes("<other_problems>"));
   const one = buildDebugMessage(ws, probs, [], { kind: "one", problem: probs[2] });
   ok("one: focus on the chosen problem", one.includes('<problems count="1">') && one.includes("careful") && one.includes("<other_problems>"));
   const lines = Array.from({ length: 400 }, (_, i) => `l${i + 1}`);
   const { ws: big } = fakeWs({ "main.typ": lines.join("\n") });
   const p2: Problem[] = [{ severity: "error", path: "main.typ", line: 200, col: 1, message: "boom" }];
   const m = buildDebugMessage(big, p2, [], { kind: "all" });
-  ok("big file: only a window around the problem", m.includes("excerpts of 400 lines") && m.includes("188\tl188") && m.includes("212\tl212") && !m.includes("\t" + "l50\n") && !m.includes("l300"), m.slice(0, 400));
+  ok("big file: only the line of the problem", m.includes("200 | l200") && !m.includes("l199") && !m.includes("l201"), m);
   const { ws: imp } = fakeWs({ "main.typ": '#import "@preview/cetz:9.9.9": *\n' });
   const mp = buildDebugMessage(imp, [], [{ spec: "@preview/cetz:9.9.9", reason: "offline" }], { kind: "missing", pkg: { spec: "@preview/cetz:9.9.9", reason: "offline" } });
   ok("missing package: listed with import sites", mp.includes("<missing_packages>") && mp.includes("main.typ:1:") && mp.includes("give up"), mp);

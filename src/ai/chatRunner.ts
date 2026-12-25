@@ -1,6 +1,7 @@
 import type { LanguageModel, ModelMessage, UserContent } from "ai";
 import { buildChatMessage } from "./chatContext";
-import { compactHistory, dropBinary } from "./compact";
+import { saveChatFiles } from "./chatFiles";
+import { compactHistory, dropBinary, slimHistory } from "./compact";
 import { writeStored } from "./chatDb";
 import { applyToTurn, getChat, patchTurn, setChat, setChatHandle, type Turn } from "./chatStore";
 import { orchestrate } from "./agent/orchestrator";
@@ -129,7 +130,8 @@ async function drive(turnId: string, user?: string | UserContent, throttleMs?: n
     else if (e.type === "tool-result") { void streamer.finished(e.id); patchTurn(turnId, { changes: l.tracked.changes() }); }
   };
   try {
-    const history = compactHistory(getChat().history as ModelMessage[], { maxChars: HISTORY_BUDGET_CHARS });
+    // A new message makes every earlier turn old; a resumed run still needs what its own turn has read.
+    const history = compactHistory(slimHistory(getChat().history as ModelMessage[], user === undefined ? 1 : 0), { maxChars: HISTORY_BUDGET_CHARS });
     const out = await orchestrate({
       model: l.model, system: l.system, history, user, request: l.request, tools: l.tools, memory: l.memory, ws, execute, maxRounds: l.maxRounds, signal: ctl.signal, onEvent,
       streamTools: settings.streamEdits && ws.stream ? ["write_file", "edit_file", "fill_section"] : [], throttleMs,
@@ -167,10 +169,13 @@ export async function sendMessage(req: SendRequest): Promise<void> {
   const tracked = trackWorkspace(req.ws);
   // Written past the change tracking: "Undo all changes" must not make the agent forget.
   const memory = createMemory(req.ws);
+  // Written past the change tracking too: undoing the agent's changes must not delete what the user uploaded.
+  const { saved, unsaved } = await saveChatFiles(req.ws, req.files);
   const mentions = req.mentions.flatMap((path) => { const text = req.ws.readText(path); return text === null ? [] : [{ path, text }]; });
   const context = buildChatMessage({
     ws: tracked.ws, problems: req.problems, missing: req.missing, mentions, text: req.text,
-    attachments: req.files.filter((f) => f.text !== undefined).map((f) => ({ name: f.name, text: f.text!, truncated: f.truncated })),
+    uploads: saved.map((s) => s.path),
+    attachments: unsaved.filter((f) => f.text !== undefined).map((f) => ({ name: f.name, text: f.text!, truncated: f.truncated })),
   });
   const natives = req.files.flatMap((f) => (f.native ? [f.native] : []));
   const user: string | UserContent = natives.length ? [{ type: "text", text: context }, ...natives] : context;
