@@ -61,11 +61,8 @@ async function fromArchive(spec: PkgSpec, tpl: TemplateInfo, onProgress?: Templa
   return files;
 }
 
-/**
- * Creates a project from a template package, like `typst init`: the files of the template folder become the
- * project's files and the project starts at the template's entrypoint. Returns the new project's id.
- */
-export async function createProjectFromTemplate(spec: PkgSpec, tpl: TemplateInfo, projectName: string, onProgress?: TemplateProgress): Promise<string> {
+/** The files of a template, checked to contain its entry file. */
+export async function templateFiles(spec: PkgSpec, tpl: TemplateInfo, onProgress?: TemplateProgress): Promise<TFile[]> {
   let files: TFile[];
   // A template that was installed lives on this device: use it first, so creating a project works offline and is instant.
   const local = await getPackage(spec).catch(() => undefined);
@@ -81,6 +78,15 @@ export async function createProjectFromTemplate(spec: PkgSpec, tpl: TemplateInfo
     }
   }
   if (!files.some((f) => f.path === tpl.entrypoint)) throw new Error(`The entry file ${tpl.entrypoint} is missing from the template`);
+  return files;
+}
+
+/**
+ * Creates a project from a template package, like `typst init`: the files of the template folder become the
+ * project's files and the project starts at the template's entrypoint. Returns the new project's id.
+ */
+export async function createProjectFromTemplate(spec: PkgSpec, tpl: TemplateInfo, projectName: string, onProgress?: TemplateProgress): Promise<string> {
+  const files = await templateFiles(spec, tpl, onProgress);
 
   const project = await createProject(projectName, null, false);
   try {

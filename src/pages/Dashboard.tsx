@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, FilePlus2, FolderPlus, Layers, LayoutGrid, List, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, FilePlus2, FolderPlus, Layers, LayoutGrid, List, Search, Sparkles } from "lucide-react";
 import { useI18n } from "../i18n";
 import { updateSettings, useIsMobile, useSettings, type LayoutMode, type SortBy, type Theme } from "../storage/settings";
 import { createFolder, createProject, deleteProject, duplicateProject, renameProject, useLibrary, type Project } from "../storage/db";
@@ -11,6 +11,7 @@ import type { Menu } from "../components/MenuBar";
 import { APP } from "../app-info";
 import { Dialog } from "../components/Dialog";
 import { SettingsDialog } from "../components/SettingsDialog";
+import GenerateDialog from "../components/GenerateDialog";
 import { FolderCard, ProjectCard } from "../components/ProjectCard";
 import { downloadBlob, safeFileName } from "../lib/download";
 import { projectZip } from "../project/archive";
@@ -18,9 +19,10 @@ import { projectZip } from "../project/archive";
 type Modal =
   | { kind: "new-project" }
   | { kind: "new-folder" }
+  | { kind: "generate" }
   | { kind: "rename"; project: Project }
   | { kind: "delete"; project: Project }
-  | { kind: "settings"; section?: "about" }
+  | { kind: "settings"; section?: "about" | "ai" }
   | null;
 
 export default function Dashboard() {
@@ -95,6 +97,7 @@ export default function Dashboard() {
       { label: t("dashboard.fromTemplate"), onClick: () => navigate("/packages/browse?kind=template") },
     ] },
     { label: t("dashboard.menu.project"), items: [
+      { label: t("generate.menu"), onClick: () => openModal({ kind: "generate" }) },
       { label: t("dashboard.menu.newProject"), onClick: () => openModal({ kind: "new-project" }, t("project.defaultName")) },
       { label: t("dashboard.menu.newFolder"), onClick: () => openModal({ kind: "new-folder" }, t("project.defaultFolderName")) },
       "sep",
@@ -146,6 +149,16 @@ export default function Dashboard() {
           </header>
 
           <div className="mt-5 flex flex-wrap gap-3">
+            <button
+              onClick={() => openModal({ kind: "generate" })}
+              className={`flex items-center gap-3 rounded-lg border border-accent bg-surface px-4 py-3.5 text-left hover:bg-sunken ${mobile ? "w-full" : "w-72"}`}
+            >
+              <Sparkles size={20} className="text-accent" />
+              <span>
+                <span className="block text-sm font-semibold">{t("generate.button")}</span>
+                <span className="block text-xs text-muted">{t("generate.hint")}</span>
+              </span>
+            </button>
             <button
               onClick={() => openModal({ kind: "new-project" }, t("project.defaultName"))}
               className={`flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3.5 text-left hover:border-accent ${mobile ? "w-full" : "w-72"}`}
@@ -258,7 +271,9 @@ export default function Dashboard() {
       </div>
       {modal?.kind === "settings" && <SettingsDialog onClose={close} initial={modal.section} />}
 
-      {modal && modal.kind !== "settings" && (
+      {modal?.kind === "generate" && <GenerateDialog folderId={folder?.id ?? null} onClose={close} onSettings={() => openModal({ kind: "settings", section: "ai" })} />}
+
+      {modal && modal.kind !== "settings" && modal.kind !== "generate" && (
         <Dialog
           title={
             modal.kind === "new-project" ? t("project.newTitle")

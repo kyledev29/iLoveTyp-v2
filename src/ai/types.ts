@@ -21,6 +21,8 @@ export interface StreamSink {
 }
 
 export interface AgentWorkspace {
+  /** Makes a file the entry of the preview (a template whose entrypoint is not main.typ). */
+  setEntry?(path: string): void;
   files(): FileInfo[];
   /** The text of a project file; null when it is missing or binary. */
   readText(path: string): string | null;
@@ -46,11 +48,13 @@ export interface AgentWorkspace {
   stream?: StreamSink;
 }
 
-export interface PackageHit { name: string; version: string; description: string; template: boolean }
+export interface PackageHit { /** Picture of the template\'s first page */ thumbnail?: string | null; name: string; version: string; description: string; template: boolean }
 export interface AgentServices {
   /** The project's history as a read-only folder (the hidden `.timeline` mount). Absent when there is none. */
   history?: HistoryMount;
-  searchPackages(query: string): Promise<PackageHit[]>;
+  searchPackages(query: string, templatesOnly?: boolean): Promise<PackageHit[]>;
+  /** The files a new project from this template starts with. Null when the package is unknown or has no template. */
+  templateFiles?(name: string): Promise<TemplateSource | null>;
   packageReadme(name: string, version?: string): Promise<string | null>;
   /** Every file of one package version, paths relative to the package root ("src/lib.typ"). Null when unknown. */
   packageFiles(name: string, version?: string): Promise<string[] | null>;
@@ -73,3 +77,5 @@ export type AgentEvent =
   | { type: "tool-input"; id: string; name: string; partial: unknown }
   | { type: "tool-call"; id: string; name: string; input: unknown }
   | { type: "tool-result"; id: string; name: string; output: string; failed: boolean };
+
+export interface TemplateSource { version: string; entrypoint: string; files: { path: string; data: Uint8Array }[] }

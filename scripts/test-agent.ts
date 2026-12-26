@@ -3,8 +3,9 @@ import { MockLanguageModelV4, convertArrayToReadableStream } from "ai/test";
 import { createGuard } from "../src/ai/agent/guard.ts";
 import { orchestrate } from "../src/ai/agent/orchestrator.ts";
 import { addNote, createMemory, MAX_NOTES } from "../src/ai/agent/memory.ts";
-import { markStep, nextStep, parsePlan, planPath, renderPlan, replaceOpenSteps } from "../src/ai/agent/plan.ts";
+import { isAwaiting, markStep, nextStep, parsePlan, planPath, renderPlan, replaceOpenSteps } from "../src/ai/agent/plan.ts";
 import { createTools, markersOf, MAX_CHUNK_CHARS } from "../src/ai/tools.ts";
+import { DEFAULT_MAIN } from "../src/project/fs.ts";
 import { previewFor } from "../src/ai/streaming.ts";
 import { buildSrcdoc, actionMessage, formMessage, FORM_MESSAGE, parseFrameMessage, SEND_MESSAGE } from "../src/preview/html/sandbox.ts";
 import type { AgentServices, AgentWorkspace, Problem } from "../src/ai/types.ts";
@@ -166,6 +167,43 @@ console.log("memory");
   const bad: Step = { calls: [["read_file", { path: "nope.typ" }]] };
   await run(Array.from({ length: 6 }, () => bad), ws, { tools, memory });
   ok("a paused loop leaves a lesson", store.get("memory.md")!.includes("**lesson** A run was paused"));
+}
+
+console.log("generate");
+{
+  const { ws, store } = fakeWs({ "main.typ": "= Sample" });
+  const write = ["write_file", { path: "main.typ", content: "= Early" }] as [string, unknown];
+  const first = await run([{ calls: [write] }, { calls: [plan(false), ["run_plan", {}]] }, { text: "Choose a template" }], ws, { planMode: "confirm" });
+  ok("plan mode: nothing is written before approval", store.get("main.typ") === "= Sample");
+  ok("plan mode: the plan waits even if the model says review false", isAwaiting(store.get("plan.md")!) && parsePlan(store.get("plan.md")!).steps.every((s) => s.state === "open"));
+  eq("the request is saved in the plan", parsePlan(store.get("plan.md")!).request, "Write a report");
+  // the next turn: a new chat, as after a reload
+  const second = await run([{ calls: [write] }, { calls: [["run_plan", {}]] }, done("read"), done("wrote")], ws, { user: "ok, 5 pages", request: "ok, 5 pages" });
+  ok("still gated on the next turn", store.get("main.typ") === "= Sample");
+  ok("approval opens the gate and runs the steps", !isAwaiting(store.get("plan.md")!) && parsePlan(store.get("plan.md")!).steps.every((s) => s.state === "done"));
+  const step = second.seen.at(-1)!.prompt;
+  ok("steps get the original request and the approval", step.includes("Write a report") && step.includes("5 pages"), step.slice(0, 300));
+  ok("first turn did not finish a step", first.out.status === "done");
+}
+{
+  const { ws, store } = fakeWs();
+  await run([{ calls: [plan(true)] }, done("read"), done("wrote")], ws, { planMode: "direct" });
+  ok("direct mode: a plan never waits", parsePlan(store.get("plan.md")!).steps.every((s) => s.state === "done"));
+}
+{
+  const { ws, store } = fakeWs();
+  await run([{ text: "Which audience?" }], ws, { planMode: "confirm" });
+  const m = await run([{ calls: [["write_file", { path: "main.typ", content: "x" }]] }, { text: "." }], ws, { user: "students", request: "students" });
+  ok("a question before the plan keeps the gate and the request", !store.has("main.typ") && parsePlan(store.get("plan.md")!).request === "Write a report", m.out.status);
+}
+{
+  const { ws, store } = fakeWs({ "main.typ": DEFAULT_MAIN });
+  const enc = new TextEncoder();
+  let entry = "";
+  const tools = createTools({ ws: { ...ws, setEntry: (p) => { entry = p; } }, skills: [], services: { ...services, templateFiles: async () => ({ version: "1.0.0", entrypoint: "report.typ", files: [{ path: "report.typ", data: enc.encode("= T") }] }) } });
+  const apply = (input: unknown) => (tools.apply_template.execute as (i: unknown, o: unknown) => Promise<string>)(input, {});
+  ok("template replaces the untouched sample", (await apply({ name: "x" })).startsWith("OK") && store.get("report.typ") === "= T" && !store.has("main.typ") && entry === "report.typ");
+  ok("template never overwrites files", (await apply({ name: "x" })).startsWith("Error"));
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

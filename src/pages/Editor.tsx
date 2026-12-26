@@ -14,10 +14,12 @@ import { toMissing, toProblems, languageName } from "../ai/adapt";
 import { startFix } from "../ai/actions";
 import { resetRun, useAgentRun } from "../ai/store";
 import { changeRange } from "../ai/diff";
+import { takeGenerateJob } from "../ai/generateJob";
+import { templateFiles } from "../packages/template";
 import { getChat, isChatRunning, loadChatFor, resetChat, sendChat, useChat } from "../ai/chatStore";
 import type { FixScope } from "../ai/context";
 import type { AgentServices, AgentWorkspace, CompileReport } from "../ai/types";
-import { getCatalog, loadCatalog, searchEntries } from "../packages/catalog";
+import { thumbnailUrl, getCatalog, loadCatalog, searchEntries } from "../packages/catalog";
 import { loadDoc } from "../packages/docs";
 import { filesOf, getTree, loadPackageFile, loadTree } from "../packages/tree";
 import { APP } from "../app-info";
@@ -711,6 +713,7 @@ export default function EditorPage({ id }: { id: string }) {
     compile: compileForAgent,
     entry: () => mainRef.current,
     active: () => activeRef.current,
+    setEntry: (p) => { pin(p === DEFAULT_MAIN_FILE ? null : p); setLastTyp(p); openFile(p); },
     editor: (): EditorSnapshot | null => {
       const v = view(), path = activeRef.current;
       if (!v || !path) return null;
@@ -745,6 +748,7 @@ export default function EditorPage({ id }: { id: string }) {
     dirs: () => agentRef.current.dirs(), readData: (p) => agentRef.current.readData(p), writeData: (p, d) => agentRef.current.writeData(p, d), createDir: (p) => agentRef.current.createDir(p),
     remove: (p) => agentRef.current.remove(p), compile: () => agentRef.current.compile(), entry: () => agentRef.current.entry(), active: () => agentRef.current.active(),
     editor: () => agentRef.current.editor!(),
+    setEntry: (p) => agentRef.current.setEntry!(p),
     stream: { begin: (p) => agentRef.current.stream!.begin(p), update: (p, t) => agentRef.current.stream!.update(p, t), end: (p) => agentRef.current.stream!.end(p) },
   }), []);
   const agentServices = useMemo<AgentServices>(() => ({
@@ -754,9 +758,15 @@ export default function EditorPage({ id }: { id: string }) {
       dirty: () => timelineRef.current?.getState().dirty ?? false,
       read: (nodeId, path) => timelineRef.current?.readFile(nodeId, path) ?? Promise.resolve(undefined),
     }),
-    searchPackages: async (q) => {
+    searchPackages: async (q, templatesOnly) => {
       await loadCatalog();
-      return searchEntries(getCatalog().entries, q).slice(0, 8).map((e) => ({ name: e.name, version: e.version, description: e.description, template: e.kind === "template" }));
+      return searchEntries(getCatalog().entries, q).filter((e) => !templatesOnly || e.kind === "template").slice(0, 8).map((e) => ({ name: e.name, version: e.version, description: e.description, template: e.kind === "template", thumbnail: thumbnailUrl(e) }));
+    },
+    templateFiles: async (name) => {
+      await loadCatalog();
+      const e = getCatalog().byName.get(name);
+      if (!e?.template) return null;
+      return { version: e.version, entrypoint: e.template.entrypoint, files: await templateFiles({ namespace: "preview", name, version: e.version }, e.template) };
     },
     packageReadme: async (name, version) => {
       await loadCatalog();
@@ -778,7 +788,19 @@ export default function EditorPage({ id }: { id: string }) {
     },
   }), []);
   const fixWithAi = (scope: FixScope) => { void startFix({ ws: agentWs, services: agentServices, problems: toProblems(diags), missing: toMissing(missing), scope, language: languageName(locale) }); };
-  const chatRunning = isChatRunning(useChat());
+  const chat = useChat();
+  const chatRunning = isChatRunning(chat);
+  // A request from the Generate dialog waits for this project: once the engine and the chat are ready, the sidebar takes it over.
+  const chatReady = chat.loaded && chat.projectId === id;
+  useEffect(() => {
+    if (engine !== "ready" || !chatReady) return;
+    void takeGenerateJob(id).then((job) => {
+      if (!job) return;
+      setPanel("chat");
+      if (mobile) setMview("sidebar");
+      return sendChat({ projectId: id, ws: agentWs, services: agentServices, text: job.text, files: job.files, mentions: [], problems: [], missing: [], language: languageName(locale), generate: job.mode });
+    });
+  }, [id, engine, chatReady]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void loadChatFor(id); return () => { resetRun(); resetChat(); }; }, [id]); // leaving the project ends its runs and forgets its open chat
 
   /* ---------- timeline ---------- */

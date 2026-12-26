@@ -1,7 +1,7 @@
 /** Project files live in the Origin Private File System: /projects/<id>/<path>. */
 export interface FileEntry { path: string; size: number }
 
-const DEFAULT_MAIN = `= Hello, Typst!
+export const DEFAULT_MAIN = `= Hello, Typst!
 
 Start writing here. The preview on the right updates as you type.
 

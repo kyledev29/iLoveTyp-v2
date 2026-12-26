@@ -10,7 +10,8 @@ import { z } from "zod";
 import { runAgent, type AgentRunOutput } from "../engine";
 import type { AgentEvent, AgentWorkspace } from "../types";
 import type { Memory } from "./memory";
-import { markStep, nextStep, parsePlan, planPath, renderPlan, replaceOpenSteps, type NewStep, type PlanStep } from "./plan";
+import { addToRequest, isAwaiting, markStep, nextStep, parsePlan, planPath, renderPlan, replaceOpenSteps, setAwaiting, type NewStep, type PlanStep } from "./plan";
+import { gateTools } from "./gate";
 
 const MAX_REPLANS = 3, MAX_STEPS = 40, TOTAL_ROUNDS = 300;
 /** Tools a research step may use: it looks, it does not touch. */
@@ -36,6 +37,11 @@ export interface OrchestratorInput {
   throttleMs?: number;
   /** Skip the planner and run the plan file (the "Run plan" button, or continuing a paused plan). */
   execute?: boolean;
+  /**
+   * How the Generate dialog was sent. "confirm": nothing but the plan is written until the user approves it.
+   * "direct": a plan never waits. Left out in ordinary chat, where the model decides.
+   */
+  planMode?: "confirm" | "direct";
   /** Tests only: the ceiling of one segment. */
   maxRounds?: number;
 }
@@ -90,10 +96,15 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
   });
 
   /* ---------- analyze + plan (one ordinary turn) ---------- */
-  if (!input.execute) {
+  // A paused planning turn is continued, never executed: the approval is still missing.
+  let gated = input.planMode === "confirm" || isAwaiting(readPlan());
+  if (!input.execute || gated) {
     let decided: "review" | "run" | null = null;
+    const said = requestText(input.user ?? input.request);
+    // Saved before the model runs: the request and the gate then survive a question, a widget or a reload.
+    if (input.planMode === "confirm" && input.user !== undefined) await ws.writeText(path, renderPlan("Waiting for a plan", [], said, true));
     const tools: ToolSet = {
-      ...base,
+      ...gateTools(base, path, () => gated),
       create_plan: tool({
         description: `Plan a large task before doing it: long documents, articles, documentation, presentations, multi-file changes, or anything that needs research first. The plan is saved to ${path} and each step is then carried out separately. Do NOT use it for questions or small edits. Call it alone, and write no document content in the same answer.`,
         inputSchema: z.object({
@@ -101,8 +112,11 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
           steps: z.array(stepSchema).min(2).max(20),
           review: z.boolean().describe("true: nothing runs yet; you then present the plan your own way and let the user decide. false: start right away."),
         }),
-        execute: async ({ goal, steps, review }) => {
-          await ws.writeText(path, renderPlan(goal, steps));
+        execute: async ({ goal, steps, review: asked }) => {
+          const review = gated ? true : input.planMode === "direct" ? false : asked;
+          const before = readPlan();
+          const request = (isAwaiting(before) && parsePlan(before).request) || said;
+          await ws.writeText(path, renderPlan(goal, steps, request, gated));
           decided = review ? "review" : "run";
           return review ? `OK: plan saved to ${path}. Now present it and ask for what you need, in the way that fits best (show_widget with data-send and data-open buttons, a form, or a short question). Then end your answer.` : `OK: plan saved to ${path}.`;
         },
@@ -112,13 +126,20 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
         inputSchema: z.object({}),
         execute: async () => {
           if (decided === "review") return "Error: the user has not seen the plan yet. Present it and end your answer.";
+          if (input.planMode === "confirm") return "Error: the user has not approved the plan yet. Present it and end your answer.";
           if (!nextStep(parsePlan(readPlan()))) return `Error: ${path} has no open step.`;
+          if (gated) {
+            gated = false;
+            await ws.writeText(path, addToRequest(setAwaiting(readPlan(), false), said));
+          }
           decided = "run";
           return "OK: starting.";
         },
       }),
     };
     const out = await segment(input.history, input.user, tools, [], () => decided === "run");
+    // The model may have rewritten the plan file: the gate stays until the approval.
+    if (gated && !isAwaiting(readPlan()) && readPlan()) await ws.writeText(path, setAwaiting(readPlan(), true));
     const done = decided as "review" | "run" | null; // set inside the tools
     if (!done || out.status !== "done") return { ...out, rounds, usage };
     if (done === "review") return { ...out, rounds, usage, plan: path };
@@ -159,8 +180,9 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
       inputSchema: z.object({ status: z.enum(["done", "failed"]), report: z.string().describe("Short, in the user's language: what was done, and the facts later steps need") }),
       execute: (r) => { result = r; return "Recorded."; },
     });
+    const request = withSavedRequest(input.request, parsePlan(readPlan()).request);
     const usable = step.type === "research" ? Object.fromEntries(Object.entries(base).filter(([n]) => READ_ONLY.includes(n))) : base;
-    const out = await segment([], stepMessage(input.request, path, readPlan(), step), { ...usable, complete_step: complete, revise_plan: reviseTool }, ["complete_step", "revise_plan"]);
+    const out = await segment([], stepMessage(request, path, readPlan(), step), { ...usable, complete_step: complete, revise_plan: reviseTool }, ["complete_step", "revise_plan"]);
     if (out.status === "aborted" || out.status === "limit") return finishWith(out.status);
     if (out.status === "error") return finishWith("error", out.error);
 
@@ -175,7 +197,7 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
       await input.memory?.add(`Step "${step.title}" failed: ${report}`, "lesson");
       step = { ...step, report };
       const before = replans;
-      if (replans < MAX_REPLANS) await segment([], `${stepMessage(input.request, path, readPlan(), step)}\n\nThis step FAILED: ${report}\nDo not do the work now. Call revise_plan with the steps that reach the goal another way. If there is no way, answer why.`, { revise_plan: reviseTool }, ["revise_plan"]);
+      if (replans < MAX_REPLANS) await segment([], `${stepMessage(request, path, readPlan(), step)}\n\nThis step FAILED: ${report}\nDo not do the work now. Call revise_plan with the steps that reach the goal another way. If there is no way, answer why.`, { revise_plan: reviseTool }, ["revise_plan"]);
       if (replans === before) { failed = true; break; }
     }
   }
@@ -189,4 +211,17 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
 function stepMessage(request: string | UserContent, path: string, plan: string, step: PlanStep): string | UserContent {
   const now = `<plan file="${path}">\n${plan}\n</plan>\n\nYou are carrying out this plan. Do ONLY this step now:\n[${step.type}] ${step.title}\n${step.details}\n\nEarlier steps are done; their reports are in the plan. Read files for their content. When the step is finished, call complete_step.`;
   return typeof request === "string" ? `${request}\n\n${now}` : [...(request as Exclude<UserContent, string>), { type: "text", text: now }];
+}
+
+/** What the user wrote, without the editor snapshot that travels with it. */
+export function requestText(content: string | UserContent): string {
+  const text = typeof content === "string" ? content : content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n");
+  return text.replace(/<context>[\s\S]*?<\/context>\s*/g, "").replace(/<generate mode="\w+"\/>\s*/g, "").trim();
+}
+
+/** The saved request replaces the words of this turn ("ok, go"); files sent with this turn are kept. */
+function withSavedRequest(current: string | UserContent, saved: string): string | UserContent {
+  if (!saved) return current;
+  if (typeof current === "string") return saved;
+  return [{ type: "text", text: saved }, ...(current as Exclude<UserContent, string>).filter((p) => p.type !== "text")];
 }

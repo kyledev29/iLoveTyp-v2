@@ -25,6 +25,7 @@ export function toolLabel(t: T, s: StepView): string {
     case "remember": return t("ai.tool.remember", { note: str(a.note).slice(0, 160) });
     case "forget": return t("ai.tool.forget", { note: str(a.text).slice(0, 100) });
     case "create_plan": return t("ai.tool.create_plan");
+    case "apply_template": return t("ai.tool.apply_template", { name: str(a.name) });
     case "run_plan": return t("ai.tool.run_plan");
     case "revise_plan": return t("ai.tool.revise_plan");
     case "complete_step": return t("ai.tool.complete_step", { report: str(a.report).slice(0, 160) });

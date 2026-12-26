@@ -4,7 +4,7 @@
  */
 export const SAFETY_CEILING = 60;
 const SAME_CALL_LIMIT = 4, FAILED_STEPS_LIMIT = 6;
-const MUTATING = new Set(["write_file", "append_file", "fill_section", "edit_file", "create_dir", "delete_path", "move_path", "copy_path"]);
+const MUTATING = new Set(["write_file", "append_file", "fill_section", "edit_file", "create_dir", "delete_path", "move_path", "copy_path", "apply_template"]);
 
 export interface Guard {
   call(name: string, input: unknown): void;

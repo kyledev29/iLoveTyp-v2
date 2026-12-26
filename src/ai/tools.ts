@@ -1,4 +1,5 @@
 import { MAX_NOTE_CHARS, type Memory } from "./agent/memory";
+import { decodeFile, DEFAULT_MAIN, DEFAULT_MAIN_FILE } from "../project/fs";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import type { FileData } from "../compiler/protocol";
@@ -468,12 +469,35 @@ export function createTools({ ws, services, skills, memory, widgets = false, fin
 
     search_packages: tool({
       description: "Search the Typst package index (offline copy). Returns package names with their latest version; use it to find a correct `@preview/name:version` or a template.",
-      inputSchema: z.object({ query: z.string().min(1) }),
-      execute: safe(async ({ query }) => {
-        const hits = (await services.searchPackages(query)).slice(0, 8);
-        return hits.length ? hits.map((h) => `@preview/${h.name}:${h.version}${h.template ? " [template]" : ""} - ${h.description.slice(0, 140)}`).join("\n") : "No package found.";
+      inputSchema: z.object({ query: z.string().min(1).describe("Short English words, e.g. cv, slides, thesis"), templates_only: z.boolean().optional() }),
+      execute: safe(async ({ query, templates_only }) => {
+        const hits = (await services.searchPackages(query, templates_only)).slice(0, 8);
+        return hits.length ? hits.map((h) => `@preview/${h.name}:${h.version}${h.template ? " [template]" : ""} - ${h.description.slice(0, 140)}${h.thumbnail ? `\n  preview image: ${h.thumbnail}` : ""}`).join("\n") : "No package found.";
       }),
     }),
+
+    ...(services.templateFiles ? {
+      apply_template: tool({
+        description: "Start the project from a template package (like `typst init`): copies its starting files into the project and makes its entry file the preview's. It never replaces a file the user has; if names collide give `folder`. Afterwards read the files and put the real content into them.",
+        inputSchema: z.object({ name: z.string().describe("Package name without namespace"), folder: z.string().optional().describe("Copy into this folder instead of the project root") }),
+        execute: safe(async ({ name, folder }) => {
+          const clean = name.replace(/^@?preview\//, "").split(":")[0];
+          const dir = folder?.trim() ? cleanPath(folder) : "";
+          if (dir === null) return `Error: "${folder}" is not a folder of the project.`;
+          const source = await services.templateFiles!(clean);
+          if (!source) return `Error: "${clean}" is unknown or has no template.`;
+          const at = (p: string) => (dir ? `${dir}/${p}` : p);
+          // The sample text of a new project is not the user's work: a template may take its place.
+          const fresh = ws.readText(DEFAULT_MAIN_FILE) === DEFAULT_MAIN;
+          const clash = source.files.map((f) => at(f.path)).filter((p) => ws.readData(p) !== null && !(fresh && p === DEFAULT_MAIN_FILE));
+          if (clash.length) return `Error: these files already exist: ${clash.slice(0, 10).join(", ")}. Give another \`folder\`.`;
+          for (const f of source.files) await ws.writeData(at(f.path), decodeFile(f.path, f.data));
+          if (fresh && !dir && !source.files.some((f) => f.path === DEFAULT_MAIN_FILE)) await ws.remove(DEFAULT_MAIN_FILE);
+          if (!dir || fresh) ws.setEntry?.(at(source.entrypoint));
+          return `OK: applied @preview/${clean}:${source.version}. Entry file: ${at(source.entrypoint)}. Files: ${source.files.map((f) => at(f.path)).slice(0, 40).join(", ")}.`;
+        }),
+      }),
+    } : {}),
 
     read_package_readme: tool({
       description: "Read the README of a package (to learn its API).",

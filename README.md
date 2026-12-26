@@ -41,6 +41,7 @@ Cloudflare Pages: build command `npm run build`, output directory `dist`.
 
 ## Features
 
+- Generate (dashboard): describe a document, attach files, and the chat sidebar of a new project builds it. "Plan first" shows a chooser and writes only `plan.md` until you approve (delete `plan.md` to drop the plan). "Create now" asks nothing.
 - Dashboard and editor share one menu bar; menus change with the page. The setup wizard has none.
 - Live preview with page gaps, zoom, presentation mode (current page or from the start), PDF/SVG/PNG export.
 - File manager: folders, inline create/rename (F2), drag and drop, context menu, tabs, upload by drop.

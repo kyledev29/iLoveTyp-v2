@@ -54,6 +54,7 @@ export function trackWorkspace(ws: AgentWorkspace) {
     compile: () => ws.compile(),
     entry: () => ws.entry(),
     active: () => ws.active(),
+    setEntry: ws.setEntry ? (p) => ws.setEntry!(p) : undefined,
     editor: ws.editor ? () => ws.editor!() : undefined,
     stream: ws.stream ? {
       begin: async (p) => { remember(p); await ws.stream!.begin(p); },

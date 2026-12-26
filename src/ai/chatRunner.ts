@@ -5,6 +5,7 @@ import { compactHistory, dropBinary, slimHistory } from "./compact";
 import { writeStored } from "./chatDb";
 import { applyToTurn, getChat, patchTurn, setChat, setChatHandle, type Turn } from "./chatStore";
 import { orchestrate } from "./agent/orchestrator";
+import { isAwaiting, planPath } from "./agent/plan";
 import { handoffAfter, handoffBefore } from "../timeline/handoff";
 import { acquire, currentOwner, release } from "./lock";
 import { createModel } from "./providers";
@@ -14,7 +15,7 @@ import type { SystemPromptInput } from "./prompts/build";
 import { previewFor } from "./streaming";
 import { resizeImage } from "./imageResize";
 import { createMemory, type Memory } from "./agent/memory";
-import { createTools } from "./tools";
+import { createTools, MAX_CHUNK_CHARS } from "./tools";
 import { trackWorkspace, type TrackedWorkspace } from "./tracked";
 import type { Prepared } from "./attachments";
 import type { AgentEvent, AgentServices, AgentWorkspace, MissingPkg, Problem } from "./types";
@@ -38,6 +39,8 @@ export interface SendRequest {
   missing: MissingPkg[];
   /** Language name for the model, e.g. "Vietnamese". */
   language: string;
+  /** Set by the Generate dialog: create a whole document, with or without waiting for approval. */
+  generate?: "plan" | "direct";
   /** Tests only: prompts and skills read from disk (the bundled ones need Vite). */
   resources?: Resources;
   /** Tests only: use this model instead of the active profile. */
@@ -48,7 +51,7 @@ export interface SendRequest {
   maxRounds?: number;
 }
 
-interface Live { memory: Memory; request: string | UserContent; ws: AgentWorkspace; maxRounds?: number; turnId: string; projectId: string; model: LanguageModel; system: string; tools: ReturnType<typeof createTools>; tracked: TrackedWorkspace; controller: AbortController | null }
+interface Live { planMode?: "confirm" | "direct"; memory: Memory; request: string | UserContent; ws: AgentWorkspace; maxRounds?: number; turnId: string; projectId: string; model: LanguageModel; system: string; tools: ReturnType<typeof createTools>; tracked: TrackedWorkspace; controller: AbortController | null }
 let live: Live | null = null;
 
 /**
@@ -98,16 +101,18 @@ function turnSummary(turnId: string): string {
 }
 
 const slimInput = (input: unknown) => {
+  // A widget that is waiting for an answer (a template chooser) must still be there after a reload.
   const a = (input ?? {}) as Record<string, unknown>;
-  return Object.fromEntries(["path", "query", "name"].filter((k) => typeof a[k] === "string").map((k) => [k, (a[k] as string).slice(0, 200)]));
+  return Object.fromEntries(["path", "query", "name", "title", "html"].filter((k) => typeof a[k] === "string").map((k) => [k, (a[k] as string).slice(0, k === "html" ? MAX_CHUNK_CHARS : 200)]));
 };
 /** The saved copy of a turn keeps what the chips need, not the text of every edit. */
 const slimTurn = (t: Turn): Turn => ({ ...t, steps: t.steps.map((s) => (s.kind === "tool" ? { ...s, input: slimInput(s.input), output: s.output?.split("\n")[0].slice(0, 200) } : s)) });
 
-async function persist() {
+async function persist(unanswered?: string | UserContent) {
   const s = getChat();
   if (!s.projectId) return;
-  await writeStored({ projectId: s.projectId, turns: s.turns.slice(-60).map(slimTurn), history: dropBinary(s.history as ModelMessage[]), updatedAt: Date.now() });
+  const history = [...(s.history as ModelMessage[]), ...(unanswered !== undefined ? [{ role: "user", content: unanswered } as ModelMessage] : [])];
+  await writeStored({ projectId: s.projectId, turns: s.turns.slice(-60).map(slimTurn), history: dropBinary(history), updatedAt: Date.now() });
 }
 
 async function drive(turnId: string, user?: string | UserContent, throttleMs?: number) {
@@ -130,10 +135,12 @@ async function drive(turnId: string, user?: string | UserContent, throttleMs?: n
     else if (e.type === "tool-result") { void streamer.finished(e.id); patchTurn(turnId, { changes: l.tracked.changes() }); }
   };
   try {
+    // Saved before the run too: a reload in the middle must not lose what was asked.
+    if (user !== undefined) await persist(user);
     // A new message makes every earlier turn old; a resumed run still needs what its own turn has read.
     const history = compactHistory(slimHistory(getChat().history as ModelMessage[], user === undefined ? 1 : 0), { maxChars: HISTORY_BUDGET_CHARS });
     const out = await orchestrate({
-      model: l.model, system: l.system, history, user, request: l.request, tools: l.tools, memory: l.memory, ws, execute, maxRounds: l.maxRounds, signal: ctl.signal, onEvent,
+      model: l.model, system: l.system, history, user, request: l.request, tools: l.tools, memory: l.memory, ws, execute, planMode: l.planMode, maxRounds: l.maxRounds, signal: ctl.signal, onEvent,
       streamTools: settings.streamEdits && ws.stream ? ["write_file", "edit_file", "fill_section"] : [], throttleMs,
     });
     await streamer.stop();
@@ -173,16 +180,18 @@ export async function sendMessage(req: SendRequest): Promise<void> {
   const { saved, unsaved } = await saveChatFiles(req.ws, req.files);
   const mentions = req.mentions.flatMap((path) => { const text = req.ws.readText(path); return text === null ? [] : [{ path, text }]; });
   const context = buildChatMessage({
-    ws: tracked.ws, problems: req.problems, missing: req.missing, mentions, text: req.text,
+    ws: tracked.ws, problems: req.problems, missing: req.missing, mentions, text: req.generate ? `<generate mode="${req.generate}"/>\n${req.text}` : req.text,
     uploads: saved.map((s) => s.path),
     attachments: unsaved.filter((f) => f.text !== undefined).map((f) => ({ name: f.name, text: f.text!, truncated: f.truncated })),
   });
   const natives = req.files.flatMap((f) => (f.native ? [f.native] : []));
   const user: string | UserContent = natives.length ? [{ type: "text", text: context }, ...natives] : context;
 
+  const awaiting = isAwaiting(req.ws.readText(planPath((p) => req.ws.readText(p))) ?? "");
   live = {
+    planMode: req.generate === "plan" ? "confirm" : req.generate,
     turnId: turn.id, projectId: req.projectId, model, tracked, request: user, memory, ws: req.ws, maxRounds: req.maxRounds, controller: null,
-    system: res.systemPrompt({ mode: "chat", entry: req.ws.entry(), language: req.language, messages: req.problems.map((p) => p.message), custom: settings.customInstructions }),
+    system: res.systemPrompt({ mode: req.generate || awaiting ? "generate" : "chat", entry: req.ws.entry(), language: req.language, messages: req.problems.map((p) => p.message), custom: settings.customInstructions }),
     tools: createTools({ ws: tracked.ws, services: req.services, skills: res.SKILLS, memory, widgets: true, finish: false, caps: { images: !!profile?.acceptsImages }, resize: resizeImage }),
   };
   setChat({ live: turn.id });
