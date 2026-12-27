@@ -357,6 +357,21 @@ export function createTools({ ws, services, skills, memory, widgets = false, fin
       }),
     } : {}),
 
+    ...(widgets && ws.show ? {
+      show_file: tool({
+        description: "Give the user a small button in the chat that opens a file of the project, so they do not have to look for it in the file tree. mode \"open\" (active): the file also opens in the editor right away; use it when they have to read, review or approve it now (a plan) or asked to see it, at most once per answer. mode \"button\" (passive): nothing opens until they click; use it for files they may want to look at, one call per file, as many as are useful.",
+        inputSchema: z.object({ path: z.string(), mode: z.enum(["open", "button"]), line: z.number().int().min(1).optional().describe("Line to jump to in a text file") }),
+        execute: safe(async ({ path, mode, line }) => {
+          const m = mainPath(path);
+          if ("err" in m) return m.err.includes("read-only") ? "Error: only files of the project can be shown, not snapshots." : m.err;
+          if (ws.readData(m.path) === null) return `Error: "${m.path}" is not a file of the project.`;
+          if (mode === "button") return `OK: the chat now has a button that opens ${m.path}.`;
+          await ws.show!(m.path, line);
+          return `OK: ${m.path} is open in the editor.`;
+        }),
+      }),
+    } : {}),
+
     ...(widgets ? {
       show_widget: tool({
         description: "Show your own interactive HTML inside the chat: choices, a form, a plan with buttons, a comparison, a preview, a small tool. Body content only; the app's stylesheet is already applied; scripts and internet work. A click on [data-send=\"text\"] sends that text as the user's next message, [data-open=\"path\"] opens a file, and a submitted <form> comes back as <form_data>. See the html-authoring skill.",

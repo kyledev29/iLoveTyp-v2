@@ -90,7 +90,7 @@ export default function Generate({ route }: { route: string }) {
               <textarea autoFocus rows={4} value={draft.text} disabled={busy || !draft.loaded} onChange={(e) => setDraft({ text: e.target.value })}
                 onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void create(); }}
                 placeholder={t("generate.placeholder")} aria-label={t("generate.placeholder")}
-                className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-sm outline-none focus-visible:outline-none" />
+                className="generate-input block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-sm" />
               {draft.files.length > 0 && (
                 <ul className="flex flex-wrap gap-1.5 px-3 pb-2">
                   {draft.files.map((f) => (

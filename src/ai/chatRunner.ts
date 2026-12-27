@@ -103,7 +103,9 @@ function turnSummary(turnId: string): string {
 const slimInput = (input: unknown) => {
   // A widget that is waiting for an answer (a template chooser) must still be there after a reload.
   const a = (input ?? {}) as Record<string, unknown>;
-  return Object.fromEntries(["path", "query", "name", "title", "html"].filter((k) => typeof a[k] === "string").map((k) => [k, (a[k] as string).slice(0, k === "html" ? MAX_CHUNK_CHARS : 200)]));
+  const kept: [string, unknown][] = ["path", "query", "name", "title", "html"].filter((k) => typeof a[k] === "string").map((k) => [k, (a[k] as string).slice(0, k === "html" ? MAX_CHUNK_CHARS : 200)]);
+  if (typeof a.line === "number") kept.push(["line", a.line]); // the "show file" button still jumps there after a reload
+  return Object.fromEntries(kept);
 };
 /** The saved copy of a turn keeps what the chips need, not the text of every edit. */
 const slimTurn = (t: Turn): Turn => ({ ...t, steps: t.steps.map((s) => (s.kind === "tool" ? { ...s, input: slimInput(s.input), output: s.output?.split("\n")[0].slice(0, 200) } : s)) });

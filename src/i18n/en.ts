@@ -135,7 +135,7 @@ export const en = {
     },
     tool: {
       list_files: "List files", read_file: "Read {path}", edit_file: "Edit {path}", write_file: "Write {path}", search: "Search “{query}”", compile: "Compile",
-      search_packages: "Search packages “{query}”", read_package_readme: "Read the README of {name}", list_package_files: "List files of {name}", read_package_file: "Read {path} of {name}", read_skill: "Read skill {name}", finish_task: "Finish", fill_section: "Write section “{section}” of {path}", create_plan: "Make a plan", show_widget: "Show: {title}", remember: "Remember: {note}", forget: "Forget: {note}", run_plan: "Start the plan", revise_plan: "Revise the plan", complete_step: "Step finished: {report}", apply_template: "Use the template {name}",
+      search_packages: "Search packages “{query}”", read_package_readme: "Read the README of {name}", list_package_files: "List files of {name}", read_package_file: "Read {path} of {name}", read_skill: "Read skill {name}", finish_task: "Finish", fill_section: "Write section “{section}” of {path}", create_plan: "Make a plan", show_widget: "Show: {title}", show_file: "Show {path}", remember: "Remember: {note}", forget: "Forget: {note}", run_plan: "Start the plan", revise_plan: "Revise the plan", complete_step: "Step finished: {report}", apply_template: "Use the template {name}",
       list_fonts: "List fonts", create_dir: "Create folder {path}", delete_path: "Delete {path}", move_path: "Move {from} → {to}", copy_path: "Copy {from} → {to}", view_file: "View {path}", diff_files: "Compare {a} and {b}",
     },
   },

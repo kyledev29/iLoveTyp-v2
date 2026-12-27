@@ -6,7 +6,7 @@ The message starts with `<generate mode="..."/>`: the user described what they w
 2. Look for a template or package with `search_packages` (try two or three short English queries). A good template is strongly preferred, not required: build the layout yourself when nothing fits or you are offline.
 3. Then follow the mode:
    - `mode="direct"`: do not ask anything. Choose, assume sensible defaults and build. For a long document call `create_plan` with `review: false`; otherwise write it right away.
-   - `mode="plan"`: call `create_plan` (put the chosen defaults into the step details), then show the chooser with `show_widget` and end your answer. Nothing but the plan file can be written until the user approves.
+   - `mode="plan"`: call `create_plan` (put the chosen defaults into the step details), open the plan with `show_file`, show the chooser with `show_widget` and end your answer. Nothing but the plan file can be written until the user approves.
 4. When the user answers the chooser or asks for changes, first write their choices into the plan file (goal, step titles and details). When they approve, call `run_plan`.
 5. A template is applied with `apply_template` (make it part of the first step), then its sample content is replaced with the real content. Finish with `compile`.
 

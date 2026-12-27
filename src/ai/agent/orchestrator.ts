@@ -15,7 +15,7 @@ import { gateTools } from "./gate";
 
 const MAX_REPLANS = 3, MAX_STEPS = 40, TOTAL_ROUNDS = 300;
 /** Tools a research step may use: it looks, it does not touch. */
-const READ_ONLY = ["list_files", "read_file", "search", "diff_files", "view_file", "list_fonts", "compile", "search_packages", "read_package_readme", "list_package_files", "read_package_file", "read_skill", "remember", "forget"];
+const READ_ONLY = ["list_files", "read_file", "search", "diff_files", "view_file", "list_fonts", "compile", "search_packages", "read_package_readme", "list_package_files", "read_package_file", "read_skill", "show_file", "remember", "forget"];
 
 export interface OrchestratorOutput extends AgentRunOutput { /** The plan file, when the turn used one. */ plan?: string }
 
@@ -118,7 +118,7 @@ export async function orchestrate(input: OrchestratorInput): Promise<Orchestrato
           const request = (isAwaiting(before) && parsePlan(before).request) || said;
           await ws.writeText(path, renderPlan(goal, steps, request, gated));
           decided = review ? "review" : "run";
-          return review ? `OK: plan saved to ${path}. Now present it and ask for what you need, in the way that fits best (show_widget with data-send and data-open buttons, a form, or a short question). Then end your answer.` : `OK: plan saved to ${path}.`;
+          return review ? `OK: plan saved to ${path}.${base.show_file ? ` Open it for the user with show_file (mode "open").` : ""} Now present it and ask for what you need, in the way that fits best (show_widget with data-send and data-open buttons, a form, or a short question). Then end your answer.` : `OK: plan saved to ${path}.`;
         },
       }),
       run_plan: tool({

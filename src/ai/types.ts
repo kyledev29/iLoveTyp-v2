@@ -46,6 +46,8 @@ export interface AgentWorkspace {
   /** The open file with its cursor and selection (the chat sends them as context). */
   editor?(): EditorSnapshot | null;
   stream?: StreamSink;
+  /** Opens a file in front of the user, jumping to a line of a text file. */
+  show?(path: string, line?: number): Promise<void>;
 }
 
 export interface PackageHit { /** Picture of the template\'s first page */ thumbnail?: string | null; name: string; version: string; description: string; template: boolean }

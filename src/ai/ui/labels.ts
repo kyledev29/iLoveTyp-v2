@@ -7,7 +7,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The file a tool step is about, if it is one that reads or changes a file. */
 export const stepPath = (s: StepView): string => {
-  if (s.name !== "read_file" && s.name !== "edit_file" && s.name !== "write_file" && s.name !== "fill_section") return "";
+  if (s.name !== "read_file" && s.name !== "edit_file" && s.name !== "write_file" && s.name !== "fill_section" && s.name !== "show_file") return "";
   const v = parseVPath(str((s.input as Record<string, unknown> | undefined)?.path));
   return "kind" in v && v.kind === "main" ? v.path : ""; // snapshots and the history map are not files of the project
 };
@@ -21,6 +21,7 @@ export function toolLabel(t: T, s: StepView): string {
     case "edit_file": return t("ai.tool.edit_file", { path: str(a.path) });
     case "write_file": return t("ai.tool.write_file", { path: str(a.path) });
     case "fill_section": return t("ai.tool.fill_section", { section: str(a.section), path: str(a.path) });
+    case "show_file": return t("ai.tool.show_file", { path: str(a.path) });
     case "show_widget": return t("ai.tool.show_widget", { title: str(a.title) });
     case "remember": return t("ai.tool.remember", { note: str(a.note).slice(0, 160) });
     case "forget": return t("ai.tool.forget", { note: str(a.text).slice(0, 100) });

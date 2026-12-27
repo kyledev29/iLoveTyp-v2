@@ -38,6 +38,8 @@
 html, body, #root { height: 100%; height: 100dvh; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The Generate box is already framed. Unlayered, so it beats the rule above (Tailwind's outline-none cannot). */
+.generate-input:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* Preview: pages sit on backdrops so they stay white and separated; the SVG itself is transparent. */

@@ -1,7 +1,7 @@
 import { SandboxFrame } from "../../editor/SandboxFrame";
 import { useIsDark } from "../../storage/settings";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowUp, CheckCircle2, Loader2, Paperclip, Plus, Sparkles, Square, Undo2, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, CheckCircle2, FileText, Loader2, Paperclip, Plus, Sparkles, Square, Undo2, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui";
 import { AttachmentError, prepareAttachment, type AttachErrorCode } from "../attachments";
@@ -27,7 +27,7 @@ interface Props {
   missing: MissingPkg[];
   /** Language name for the model, e.g. "Vietnamese". */
   language: string;
-  onOpenFile: (path: string) => void;
+  onOpenFile: (path: string, line?: number) => void;
   onSettings: () => void;
   /** A button or form of a widget speaks in the chat. */
   onSend: (message: string) => boolean;
@@ -78,7 +78,10 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   );
 }
 
-function TurnView({ turn, last, live, onOpenFile, onSettings, onSend }: { turn: Turn; last: boolean; live: boolean; onOpenFile: (p: string) => void; onSettings: () => void; onSend: (message: string) => boolean }) {
+/** A successful show_file call: only its button is drawn. */
+const shown = (s: Turn["steps"][number]) => s.name === "show_file" && !!s.done && !s.failed;
+
+function TurnView({ turn, last, live, onOpenFile, onSettings, onSend }: { turn: Turn; last: boolean; live: boolean; onOpenFile: (p: string, line?: number) => void; onSettings: () => void; onSend: (message: string) => boolean }) {
   const dark = useIsDark();
   const { t } = useI18n();
   const running = turn.status === "running";
@@ -97,10 +100,24 @@ function TurnView({ turn, last, live, onOpenFile, onSettings, onSend }: { turn: 
         )}
       </div>
 
-      {turn.steps.map((s) => {
+      {turn.steps.map((s, i) => {
         if (s.kind === "text") return <Md key={s.id} text={s.text ?? ""} />;
         const widget = s.name === "show_widget" && s.done && !s.failed ? (s.input as { title?: string; html?: string } | undefined) : undefined;
         if (widget?.html) return <SandboxFrame key={s.id} source={widget.html} title={widget.title ?? "widget"} dark={dark} autoHeight onSend={onSend} onOpen={onOpenFile} />;
+        if (shown(s)) {
+          if (i > 0 && shown(turn.steps[i - 1])) return null; // drawn with the first of its row
+          const end = turn.steps.findIndex((x, k) => k > i && !shown(x));
+          return (
+            <div key={s.id} className="flex flex-wrap gap-1">
+              {turn.steps.slice(i, end === -1 ? undefined : end).map((x) => (
+                <button key={x.id} onClick={() => onOpenFile(stepPath(x), (x.input as { line?: number } | undefined)?.line)} title={t("ai.chat.openFile", { path: stepPath(x) })}
+                  className="inline-flex max-w-full items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-fg">
+                  <FileText size={11} className="shrink-0" /><span className="truncate">{stepPath(x)}</span>
+                </button>
+              ))}
+            </div>
+          );
+        }
         const path = stepPath(s);
         const body = <><span className="shrink-0">{!s.done ? "…" : s.failed ? "✗" : "✓"}</span><span className="min-w-0 break-words">{toolLabel(t, s)}</span></>;
         const cls = `flex gap-1.5 text-xs ${s.failed ? "text-danger" : "text-muted"}`;

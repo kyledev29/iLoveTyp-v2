@@ -695,6 +695,14 @@ export default function EditorPage({ id }: { id: string }) {
     throw new Error("The compiler is busy. Try again in a moment.");
   };
   const agentImpl: AgentWorkspace = {
+    show: async (path, line) => {
+      openFile(path); // on a phone this also switches from the chat to the editor, like any other way of opening a file
+      if (!line || typeof contents.current.get(path) !== "string") return;
+      await follow(path);
+      await new Promise((res) => setTimeout(res, 30)); // an editor that was hidden needs a moment before it can scroll
+      const v = view();
+      if (v && activeRef.current === path) gotoLine(v, line);
+    },
     files: () => [...contents.current].filter(([path]) => streamBase.current.get(path) !== null).map(([path, d]) => ({ path, size: typeof d === "string" ? d.length : d.byteLength, text: typeof d === "string" })),
     readText: (p) => { if (streamBase.current.has(p)) return streamBase.current.get(p)!; const d = contents.current.get(p); return typeof d === "string" ? d : null; },
     writeText: writeForAgent,
@@ -749,6 +757,7 @@ export default function EditorPage({ id }: { id: string }) {
     remove: (p) => agentRef.current.remove(p), compile: () => agentRef.current.compile(), entry: () => agentRef.current.entry(), active: () => agentRef.current.active(),
     editor: () => agentRef.current.editor!(),
     setEntry: (p) => agentRef.current.setEntry!(p),
+    show: (p, l) => agentRef.current.show!(p, l),
     stream: { begin: (p) => agentRef.current.stream!.begin(p), update: (p, t) => agentRef.current.stream!.update(p, t), end: (p) => agentRef.current.stream!.end(p) },
   }), []);
   const agentServices = useMemo<AgentServices>(() => ({
@@ -1109,7 +1118,7 @@ export default function EditorPage({ id }: { id: string }) {
             {panel === "chat" && (
               <Suspense fallback={null}>
                 <ChatPanel projectId={id} ws={agentWs} services={agentServices} paths={files.filter((f) => typeof contents.current.get(f.path) === "string").map((f) => f.path)}
-                  problems={toProblems(diags)} missing={toMissing(missing)} language={languageName(locale)} onOpenFile={(p) => openFile(p)} onSend={sendFromPage} onSettings={() => setDlg({ kind: "settings", section: "ai" })} />
+                  problems={toProblems(diags)} missing={toMissing(missing)} language={languageName(locale)} onOpenFile={(p, line) => { if (contents.current.has(p)) void agentRef.current.show!(p, line); }} onSend={sendFromPage} onSettings={() => setDlg({ kind: "settings", section: "ai" })} />
               </Suspense>
             )}
             </div>

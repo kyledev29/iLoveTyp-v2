@@ -6,6 +6,7 @@ import { addNote, createMemory, MAX_NOTES } from "../src/ai/agent/memory.ts";
 import { isAwaiting, markStep, nextStep, parsePlan, planPath, renderPlan, replaceOpenSteps } from "../src/ai/agent/plan.ts";
 import { createTools, markersOf, MAX_CHUNK_CHARS } from "../src/ai/tools.ts";
 import { DEFAULT_MAIN } from "../src/project/fs.ts";
+import { trackWorkspace } from "../src/ai/tracked.ts";
 import { previewFor } from "../src/ai/streaming.ts";
 import { buildSrcdoc, actionMessage, formMessage, FORM_MESSAGE, parseFrameMessage, SEND_MESSAGE } from "../src/preview/html/sandbox.ts";
 import type { AgentServices, AgentWorkspace, Problem } from "../src/ai/types.ts";
@@ -204,6 +205,23 @@ console.log("generate");
   const apply = (input: unknown) => (tools.apply_template.execute as (i: unknown, o: unknown) => Promise<string>)(input, {});
   ok("template replaces the untouched sample", (await apply({ name: "x" })).startsWith("OK") && store.get("report.typ") === "= T" && !store.has("main.typ") && entry === "report.typ");
   ok("template never overwrites files", (await apply({ name: "x" })).startsWith("Error"));
+}
+
+console.log("show file");
+{
+  const { ws, store } = fakeWs({ "plan.md": "p", "main.typ": "m" });
+  const shown: unknown[] = [];
+  ws.show = async (p, l) => { shown.push([p, l]); };
+  const tools = createTools({ ws, services, skills: [], widgets: true });
+  const call = async (input: unknown) => { const out = String(await tools.show_file.execute!(input, { toolCallId: "s", messages: [] } as never)); return out; };
+  ok("open shows the file at the line", (await call({ path: "plan.md", mode: "open", line: 3 })).includes("is open") && JSON.stringify(shown) === '[["plan.md",3]]');
+  ok("button does not move the editor", (await call({ path: "main.typ", mode: "button" })).startsWith("OK") && shown.length === 1);
+  ok("a missing file is refused", (await call({ path: "no.typ", mode: "open" })).startsWith("Error") && shown.length === 1);
+  ok("no chat, no tool", !createTools({ ws, services, skills: [] }).show_file);
+  store.delete("plan.md");
+  const a = await run([{ calls: [plan(true)] }, { calls: [["show_file", { path: "plan.md", mode: "open" }]] }, { text: "ok?" }], ws, { planMode: "confirm", tools });
+  ok("a waiting plan can be opened", a.seen[1].prompt.includes("Open it for the user with show_file") && shown.at(-1)?.toString() === "plan.md,");
+  ok("the change tracking keeps it", typeof trackWorkspace(ws).ws.show === "function");
 }
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");
