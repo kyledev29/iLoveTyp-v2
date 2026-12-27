@@ -330,7 +330,7 @@ export const en = {
     },
   },
   generate: {
-    button: "Generate", hint: "Describe it, the AI builds it", menu: "Generate a document…", title: "Generate a document",
+    button: "Generate", hint: "Describe it, the AI builds it", menu: "Generate a document…", title: "What do you want to make?", clear: "Clear draft",
     placeholder: "What do you want to make? For example: a 10-slide introduction to our product for new customers",
     mode: "Mode", plan: "Plan first", planHint: "Choose a template and check the outline before anything is written",
     direct: "Create now", directHint: "The AI decides and builds without asking",

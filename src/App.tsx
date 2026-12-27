@@ -7,6 +7,7 @@ import Dashboard from "./pages/Dashboard";
 import Editor from "./pages/Editor";
 
 const Packages = lazy(() => import("./pages/Packages"));
+const Generate = lazy(() => import("./pages/Generate"));
 
 export default function App() {
   const { setupDone } = useSettings();
@@ -27,5 +28,6 @@ export default function App() {
     return <Setup update={update} />;
   }
   if (/^\/packages(\/|\?|$)/.test(route)) return <Suspense fallback={null}><Packages route={route} /></Suspense>;
+  if (/^\/generate(\?|$)/.test(route)) return <Suspense fallback={null}><Generate route={route} /></Suspense>;
   return <Dashboard />;
 }

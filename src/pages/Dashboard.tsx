@@ -11,7 +11,6 @@ import type { Menu } from "../components/MenuBar";
 import { APP } from "../app-info";
 import { Dialog } from "../components/Dialog";
 import { SettingsDialog } from "../components/SettingsDialog";
-import GenerateDialog from "../components/GenerateDialog";
 import { FolderCard, ProjectCard } from "../components/ProjectCard";
 import { downloadBlob, safeFileName } from "../lib/download";
 import { projectZip } from "../project/archive";
@@ -19,10 +18,9 @@ import { projectZip } from "../project/archive";
 type Modal =
   | { kind: "new-project" }
   | { kind: "new-folder" }
-  | { kind: "generate" }
   | { kind: "rename"; project: Project }
   | { kind: "delete"; project: Project }
-  | { kind: "settings"; section?: "about" | "ai" }
+  | { kind: "settings"; section?: "about" }
   | null;
 
 export default function Dashboard() {
@@ -58,6 +56,7 @@ export default function Dashboard() {
     [folders, q, folder],
   );
 
+  const openGenerate = () => navigate(`/generate?folder=${folder?.id ?? ""}`);
   const close = () => setModal(null);
   const openModal = (m: Modal, initial = "") => { setName(initial); setModal(m); };
   const trimmed = name.trim();
@@ -97,9 +96,9 @@ export default function Dashboard() {
       { label: t("dashboard.fromTemplate"), onClick: () => navigate("/packages/browse?kind=template") },
     ] },
     { label: t("dashboard.menu.project"), items: [
-      { label: t("generate.menu"), onClick: () => openModal({ kind: "generate" }) },
       { label: t("dashboard.menu.newProject"), onClick: () => openModal({ kind: "new-project" }, t("project.defaultName")) },
       { label: t("dashboard.menu.newFolder"), onClick: () => openModal({ kind: "new-folder" }, t("project.defaultFolderName")) },
+      { label: t("generate.menu"), onClick: openGenerate },
       "sep",
       { label: t("dashboard.menu.import"), disabled: true, onClick: () => undefined },
     ] },
@@ -150,16 +149,6 @@ export default function Dashboard() {
 
           <div className="mt-5 flex flex-wrap gap-3">
             <button
-              onClick={() => openModal({ kind: "generate" })}
-              className={`flex items-center gap-3 rounded-lg border border-accent bg-surface px-4 py-3.5 text-left hover:bg-sunken ${mobile ? "w-full" : "w-72"}`}
-            >
-              <Sparkles size={20} className="text-accent" />
-              <span>
-                <span className="block text-sm font-semibold">{t("generate.button")}</span>
-                <span className="block text-xs text-muted">{t("generate.hint")}</span>
-              </span>
-            </button>
-            <button
               onClick={() => openModal({ kind: "new-project" }, t("project.defaultName"))}
               className={`flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3.5 text-left hover:border-accent ${mobile ? "w-full" : "w-72"}`}
             >
@@ -177,6 +166,16 @@ export default function Dashboard() {
               <span className="flex-1">
                 <span className="block text-sm font-semibold">{t("dashboard.fromTemplate")}</span>
                 <span className="block text-xs text-muted">{t("dashboard.fromTemplateHint")}</span>
+              </span>
+            </button>
+            <button
+              onClick={openGenerate}
+              className={`flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3.5 text-left hover:border-accent ${mobile ? "w-full" : "w-72"}`}
+            >
+              <Sparkles size={20} className="text-accent" />
+              <span>
+                <span className="block text-sm font-semibold">{t("generate.button")}</span>
+                <span className="block text-xs text-muted">{t("generate.hint")}</span>
               </span>
             </button>
           </div>
@@ -271,9 +270,7 @@ export default function Dashboard() {
       </div>
       {modal?.kind === "settings" && <SettingsDialog onClose={close} initial={modal.section} />}
 
-      {modal?.kind === "generate" && <GenerateDialog folderId={folder?.id ?? null} onClose={close} onSettings={() => openModal({ kind: "settings", section: "ai" })} />}
-
-      {modal && modal.kind !== "settings" && modal.kind !== "generate" && (
+      {modal && modal.kind !== "settings" && (
         <Dialog
           title={
             modal.kind === "new-project" ? t("project.newTitle")

@@ -37,6 +37,9 @@ export async function takeRecord<T>(key: string): Promise<T | null> {
     });
   } catch { return null; }
 }
+export async function getRecord<T>(key: string): Promise<T | null> {
+  try { return ((await request("readonly", (s) => s.get(key))) as T | undefined) ?? null; } catch { return null; }
+}
 export async function putRecord(record: { projectId: string }): Promise<void> { await request("readwrite", (s) => s.put(record)); }
 
 /** Storage can be unavailable (private mode, quota): the chat then simply is not remembered. */
