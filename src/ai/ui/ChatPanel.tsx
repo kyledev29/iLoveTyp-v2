@@ -108,11 +108,11 @@ function TurnView({ turn, last, live, onOpenFile, onSettings, onSend }: { turn: 
           if (i > 0 && shown(turn.steps[i - 1])) return null; // drawn with the first of its row
           const end = turn.steps.findIndex((x, k) => k > i && !shown(x));
           return (
-            <div key={s.id} className="flex flex-wrap gap-1">
+            <div key={s.id} className="flex flex-wrap gap-1.5">
               {turn.steps.slice(i, end === -1 ? undefined : end).map((x) => (
                 <button key={x.id} onClick={() => onOpenFile(stepPath(x), (x.input as { line?: number } | undefined)?.line)} title={t("ai.chat.openFile", { path: stepPath(x) })}
-                  className="inline-flex max-w-full items-center gap-1 rounded border border-line px-1.5 py-0.5 text-xs text-muted hover:bg-sunken hover:text-fg">
-                  <FileText size={11} className="shrink-0" /><span className="truncate">{stepPath(x)}</span>
+                  className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md border border-line px-2.5 text-[13px] text-fg hover:bg-sunken">
+                  <FileText size={14} className="shrink-0 text-accent" /><span className="truncate">{stepPath(x)}</span>
                 </button>
               ))}
             </div>
